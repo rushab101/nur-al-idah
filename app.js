@@ -1,0 +1,509 @@
+"use strict";
+(() => {
+  const DATA_FILE = "nur-al-idah-tahara.json";
+  const SETTINGS_KEY = "nur-tahara.settings";
+  const FLAGS_KEY = "nur-tahara.flags";
+  const FLAGS_VERSION = 2;
+  // Version 1 flags were made before missing words were added inside these two sentences.
+  // Flags from that position onward move along by the number of words added.
+  const MOVED_SINCE_V1 = { n4: { from: 11, by: 2 }, un2: { from: 28, by: 1 } };
+  const SIZES = [1.35, 1.6, 1.9, 2.25, 2.7, 3.2]; // rem
+
+  const $ = (id) => document.getElementById(id);
+  const main = $("main"), bar = $("bar"), nav = $("nav"), tip = $("tip");
+
+  function el(tag, props, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (k in n && k !== "lang" && k !== "dir") n[k] = v;
+      else n.setAttribute(k, v);
+    }
+    n.append(...kids);
+    return n;
+  }
+  const en = (tag, text, cls = "") => el(tag, { className: cls, lang: "en", dir: "ltr" }, text);
+
+  let noticeTimer;
+  function notice(text) {
+    $("notice").textContent = text;
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => { $("notice").textContent = ""; }, 8000);
+  }
+
+  /* ---------- storage ---------- */
+
+  const isObject = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+
+  function write(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+    catch { notice("This browser would not save that. Export your flags before closing."); return false; }
+  }
+
+  const settings = { harakat: "on", translation: "click", size: 2, theme: "auto" };
+
+  function loadSettings() {
+    let s;
+    try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch { /* use defaults */ }
+    if (!isObject(s)) return;
+    if (["on", "off"].includes(s.harakat)) settings.harakat = s.harakat;
+    if (["off", "click", "always"].includes(s.translation)) settings.translation = s.translation;
+    if (["auto", "light", "dark"].includes(s.theme)) settings.theme = s.theme;
+    if (Number.isInteger(s.size) && SIZES[s.size]) settings.size = s.size;
+  }
+
+  // Stored and exported as { version: 2, flags: { "b3:5": { at: <ms> } } }
+  let flags = new Map();
+  let flagsWritable = true;
+
+  function parseFlags(obj) {
+    if (!isObject(obj) || ![1, FLAGS_VERSION].includes(obj.version) || !isObject(obj.flags)) return null;
+    const out = new Map();
+    for (const [key, f] of Object.entries(obj.flags)) {
+      if (!/^[^:]+:\d+$/.test(key)) continue;
+      const [id, index] = key.split(":");
+      const moved = obj.version === 1 && Object.hasOwn(MOVED_SINCE_V1, id) ? MOVED_SINCE_V1[id] : null;
+      const place = moved && Number(index) >= moved.from ? `${id}:${Number(index) + moved.by}` : key;
+      out.set(place, { at: isObject(f) && Number.isFinite(f.at) ? f.at : 0 });
+    }
+    return out;
+  }
+  const packFlags = () => ({ version: FLAGS_VERSION, flags: Object.fromEntries(flags) });
+
+  function loadFlags() {
+    let raw = null;
+    try { raw = localStorage.getItem(FLAGS_KEY); }
+    catch { notice("Storage is blocked in this browser, so flags will not be kept."); }
+    if (raw === null) { flags = new Map(); return; }
+    let parsed = null;
+    try { parsed = parseFlags(JSON.parse(raw)); } catch { /* handled below */ }
+    if (parsed) { flags = parsed; return; }
+    // Unknown version or damaged: keep the original under another key, never overwrite it.
+    flags = new Map();
+    const backup = `${FLAGS_KEY}.backup-${Date.now()}`;
+    try {
+      localStorage.setItem(backup, raw);
+      localStorage.removeItem(FLAGS_KEY);
+      notice(`Saved flags are in a format this version cannot read. They are kept in localStorage as ${backup}.`);
+    } catch {
+      flagsWritable = false;
+      notice("Saved flags are in a format this version cannot read. New flags will not be saved, so the old ones stay safe.");
+    }
+  }
+
+  function saveFlags() {
+    if (flagsWritable) write(FLAGS_KEY, packFlags());
+    $("count").textContent = knownFlags().length;
+  }
+
+  /* ---------- data ---------- */
+
+  let sections = [];
+  const sentenceById = new Map(); // id -> { sentence, section }
+
+  async function loadData() {
+    try {
+      const r = await fetch(DATA_FILE, { cache: "no-cache" });
+      if (!r.ok) throw new Error(r.status);
+      return await r.json();
+    } catch {
+      await new Promise((ok, fail) => {
+        document.head.append(el("script", { src: "data.js", onload: ok, onerror: fail }));
+      });
+      if (!window.NUR_DATA) throw new Error("data.js is empty");
+      return window.NUR_DATA;
+    }
+  }
+
+  function prepare(data) {
+    const bareTitles = window.NUR_TITLES_BARE || {};
+    sections = data.sections.map((s, i) => {
+      // A sentence can sit on a page that its section's own list leaves out.
+      const pages = [...new Set([...s.pages, ...s.sentences.map((x) => x.page)])].sort((a, b) => a - b);
+      const section = { ...s, i, pages, title_bare: s.title_ar_bare || bareTitles[s.id] || s.title_ar };
+      s.sentences.forEach((sentence, j) => {
+        // Pages after this one that no later sentence starts on must be the tail of this sentence.
+        const next = s.sentences[j + 1];
+        const last = pages.filter((p) => p > sentence.page && (!next || p < next.page)).pop();
+        sentenceById.set(sentence.id, { sentence, section, last: last || sentence.page });
+      });
+      return section;
+    });
+  }
+
+  const pageLabel = (a, b) => (a === b ? `p. ${a}` : `pp. ${a}-${b}`);
+  const sectionPages = (s) => pageLabel(s.pages[0], s.pages[s.pages.length - 1]);
+
+  function lookup(key) {
+    const cut = key.lastIndexOf(":");
+    const hit = sentenceById.get(key.slice(0, cut));
+    const index = Number(key.slice(cut + 1));
+    const token = hit && hit.sentence.words[index];
+    return token && token.word ? { ...hit, index, token } : null;
+  }
+  const knownFlags = () => [...flags].map(([key, f]) => ({ key, at: f.at, ...lookup(key) })).filter((f) => f.token);
+
+  /* ---------- Arabic text that follows the harakat toggle ---------- */
+
+  const variants = new WeakMap();
+  function arText(node, ar, bare) {
+    variants.set(node, { ar, bare });
+    node.classList.add("h");
+    node.textContent = settings.harakat === "on" ? ar : bare;
+    return node;
+  }
+  function refreshHarakat() {
+    for (const n of document.querySelectorAll(".h")) {
+      const v = variants.get(n);
+      if (v) n.textContent = settings.harakat === "on" ? v.ar : v.bare;
+    }
+  }
+  const title = (tag, s, cls = "ar") => arText(el(tag, { className: cls, lang: "ar", dir: "rtl" }), s.title_ar, s.title_bare);
+
+  // Builds one line of tokens. makeWord(token, index) supplies the element for real words.
+  function tokenLine(words, makeWord) {
+    const p = el("p", { className: "text", lang: "ar", dir: "rtl" });
+    words.forEach((t, i) => {
+      if (i) p.append(" ");
+      p.append(t.pre, t.word ? makeWord(t, i) : arText(el("span"), t.ar, t.bare), t.post);
+    });
+    return p;
+  }
+
+  /* ---------- reading view ---------- */
+
+  let route = { view: "read", section: null };
+  const revealed = new Set();
+
+  function renderReading(s) {
+    const body = [
+      title("h1", s),
+      en("p", `${s.title_en}, ${sectionPages(s)}`, "sub"),
+    ];
+    let page = null;
+    for (const sentence of s.sentences) {
+      const key = `${sentence.id}:`;
+      const box = el("article", { className: "sentence", "data-sid": sentence.id });
+      if (sentence.page !== page) {
+        page = sentence.page;
+        box.append(en("div", `p. ${page}`, "pagemark"));
+      }
+      const line = tokenLine(sentence.words, (t, i) => arText(el("span", {
+        className: "w", role: "button", tabIndex: 0,
+        "data-key": key + i, "aria-pressed": String(flags.has(key + i)),
+      }), t.ar, t.bare));
+      line.append(el("button", {
+        type: "button", className: "more", lang: "en", dir: "ltr",
+        "aria-controls": `en-${sentence.id}`, "aria-label": "Translation",
+      }, "EN"));
+      const trans = en("p", sentence.en, "en");
+      trans.id = `en-${sentence.id}`;
+      box.append(line, trans);
+      body.push(box);
+    }
+    const pager = el("nav", { className: "pager", "aria-label": "Previous and next section" });
+    for (const [n, label] of [[sections[s.i - 1], "Previous"], [sections[s.i + 1], "Next"]]) {
+      pager.append(n ? el("a", { href: `#/s/${encodeURIComponent(n.id)}` }, en("small", label), title("span", n)) : el("span"));
+    }
+    body.push(pager);
+    main.replaceChildren(...body);
+    refreshTranslations();
+  }
+
+  function refreshTranslations() {
+    document.documentElement.dataset.translation = settings.translation;
+    for (const box of main.querySelectorAll(".sentence")) {
+      const open = settings.translation === "always" || (settings.translation === "click" && revealed.has(box.dataset.sid));
+      box.querySelector(".en").hidden = !open;
+      const more = box.querySelector(".more");
+      more.hidden = settings.translation !== "click";
+      more.setAttribute("aria-expanded", String(open));
+    }
+  }
+
+  function toggleFlag(key) {
+    if (flags.has(key)) flags.delete(key);
+    else flags.set(key, { at: Date.now() });
+    saveFlags();
+  }
+  function refreshFlagMarks() {
+    for (const w of main.querySelectorAll(".w")) w.setAttribute("aria-pressed", String(flags.has(w.dataset.key)));
+  }
+
+  main.addEventListener("click", (e) => {
+    const w = e.target.closest(".w");
+    if (w) {
+      toggleFlag(w.dataset.key);
+      w.setAttribute("aria-pressed", String(flags.has(w.dataset.key)));
+      return;
+    }
+    const box = e.target.closest(".sentence");
+    if (!box || settings.translation !== "click" || e.target.closest(".en")) return;
+    if (!getSelection().isCollapsed) return; // the user was selecting text
+    const id = box.dataset.sid;
+    if (!revealed.delete(id)) revealed.add(id);
+    refreshTranslations();
+  });
+  main.addEventListener("keydown", (e) => {
+    if (!e.target.matches(".w") || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    if (!e.repeat) e.target.click();
+  });
+
+  /* ---------- word tooltip: word.en only, nothing when it is null ---------- */
+
+  let tipFor = null;
+  function showTip(w) {
+    hideTip();
+    const gloss = lookup(w.dataset.key)?.token.en;
+    if (!gloss) return;
+    tipFor = w;
+    tip.textContent = gloss;
+    tip.hidden = false;
+    w.setAttribute("aria-describedby", "tip");
+    const r = w.getClientRects()[0], t = tip.getBoundingClientRect();
+    const left = r.left + r.width / 2 - t.width / 2;
+    tip.style.left = `${Math.max(8, Math.min(left, document.documentElement.clientWidth - t.width - 8))}px`;
+    const above = r.top - t.height - 6;
+    tip.style.top = `${above > bar.offsetHeight ? above : r.bottom + 6}px`;
+  }
+  function hideTip() {
+    if (tipFor) tipFor.removeAttribute("aria-describedby");
+    tipFor = null;
+    tip.hidden = true;
+  }
+  for (const type of ["mouseover", "focusin"]) {
+    main.addEventListener(type, (e) => { const w = e.target.closest(".w"); if (w) showTip(w); else hideTip(); });
+  }
+  main.addEventListener("mouseleave", hideTip);
+  main.addEventListener("focusout", hideTip);
+
+  /* ---------- review view ---------- */
+
+  function renderReview() {
+    const list = knownFlags().sort((a, b) => b.at - a.at);
+    const importer = el("input", { type: "file", accept: ".json,application/json", hidden: true });
+    importer.addEventListener("change", () => importFlags(importer.files[0]));
+    const button = (label, onclick, disabled = false) =>
+      el("button", { type: "button", className: "plain", lang: "en", dir: "ltr", onclick, disabled }, label);
+
+    const h1 = en("h1", "Review");
+    h1.style.textAlign = "left";
+    const tools = el("div", { className: "tools", dir: "rtl" },
+      button("Clear all", clearAll, !flags.size), button("Import", () => importer.click()),
+      button("Export", exportFlags, !flags.size), importer);
+    const body = [h1, tools];
+
+    if (!list.length) body.push(en("p", "No flagged words yet. While reading, click any word you misread and it will be listed here.", "msg"));
+    const missing = flags.size - list.length;
+    if (missing) body.push(en("p", `${missing} saved flag(s) point to words that are not in this copy of the text. They are kept, and included in exports.`, "msg"));
+
+    // Newest first throughout: a section's place is set by its newest flag.
+    const groups = new Map();
+    for (const f of list) {
+      if (!groups.has(f.section)) groups.set(f.section, []);
+      groups.get(f.section).push(f);
+    }
+    for (const [s, items] of groups) {
+      const g = el("section", { className: "group" }, title("h2", s), en("p", s.title_en, "sub"));
+      for (const f of items) {
+        g.append(el("article", { className: "flagrow" },
+          el("div", { className: "flaghead" },
+            el("span", { className: "flagword", lang: "ar", dir: "rtl" }, f.token.ar),
+            el("a", { href: `#/s/${encodeURIComponent(s.id)}/${encodeURIComponent(f.key)}`, lang: "en", dir: "ltr", title: "Open in the text" }, pageLabel(f.sentence.page, f.last)),
+            button("Unflag", (e) => unflagRow(f.key, e.currentTarget))),
+          tokenLine(f.sentence.words, (t, i) => arText(el("span", { className: i === f.index ? "hit" : "" }), t.ar, t.bare)),
+          en("p", f.sentence.en, "en")));
+      }
+      body.push(g);
+    }
+    main.replaceChildren(...body);
+  }
+
+  function unflagRow(key, btn) {
+    const at = [...main.querySelectorAll(".flagrow button")].indexOf(btn);
+    const y = scrollY;
+    flags.delete(key);
+    saveFlags();
+    renderReview();
+    scrollTo({ top: y, behavior: "instant" });
+    const left = main.querySelectorAll(".flagrow button");
+    (left[Math.min(at, left.length - 1)] || main.querySelector("h1")).focus({ preventScroll: true });
+  }
+
+  function clearAll() {
+    if (!confirm(`Remove all ${flags.size} flags? This cannot be undone unless you have exported them.`)) return;
+    flags.clear();
+    saveFlags();
+    renderReview();
+  }
+
+  function exportFlags() {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(packFlags(), null, 2)], { type: "application/json" }));
+    const d = new Date(), two = (n) => String(n).padStart(2, "0");
+    const a = el("a", { href: url, download: `nur-tahara-flags-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.json` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+
+  // Import adds to what is already flagged and never removes anything.
+  async function importFlags(file) {
+    if (!file) return;
+    let incoming = null;
+    try { incoming = parseFlags(JSON.parse(await file.text())); } catch { /* handled below */ }
+    if (!incoming) { notice("That is not a flag file this site can read. Nothing was changed."); return; }
+    let added = 0, skipped = 0;
+    for (const [key, f] of incoming) {
+      if (!lookup(key)) { skipped++; continue; }
+      if (!flags.has(key)) added++;
+      flags.set(key, { at: Math.max(f.at, flags.get(key)?.at || 0) });
+    }
+    saveFlags();
+    if (route.view === "review") renderReview(); else refreshFlagMarks();
+    notice(`Import done. New flags: ${added}.` + (skipped ? ` Skipped, not in the text: ${skipped}.` : ""));
+  }
+
+  /* ---------- bar ---------- */
+
+  function buildNav() {
+    nav.replaceChildren(el("ol", {}, ...sections.map((s) => el("li", {},
+      el("a", { href: `#/s/${encodeURIComponent(s.id)}`, "data-id": s.id },
+        title("span", s), en("span", s.title_en, "t-en"), en("span", sectionPages(s), "pg"))))));
+  }
+  function openNav(open) {
+    nav.hidden = !open;
+    $("nav-toggle").setAttribute("aria-expanded", String(open));
+    if (open) nav.querySelector("[aria-current]")?.scrollIntoView({ block: "center" });
+  }
+  $("nav-toggle").addEventListener("click", () => openNav(nav.hidden));
+  nav.addEventListener("click", (e) => { if (e.target.closest("a")) openNav(false); });
+  document.addEventListener("click", (e) => { if (!nav.hidden && !bar.contains(e.target)) openNav(false); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    hideTip();
+    if (!nav.hidden) { openNav(false); $("nav-toggle").focus(); }
+  });
+  $("review-toggle").addEventListener("click", () => {
+    location.hash = route.view === "review" ? `#/s/${encodeURIComponent(route.section.id)}` : "#/review";
+  });
+
+  function refreshPage() {
+    if (route.view !== "read") return;
+    // The current sentence is the last one whose top has passed under the bar.
+    const line = bar.offsetHeight + 60;
+    let current = null;
+    for (const box of main.querySelectorAll(".sentence")) {
+      if (current && box.getBoundingClientRect().top > line) break;
+      current = box;
+    }
+    if (!current) return;
+    const { sentence, last } = sentenceById.get(current.dataset.sid);
+    $("where-page").textContent = pageLabel(sentence.page, last);
+  }
+  let ticking = false;
+  addEventListener("scroll", () => {
+    hideTip();
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => { ticking = false; refreshPage(); });
+  }, { passive: true });
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty("--bar", `${bar.offsetHeight}px`);
+    refreshPage();
+  }).observe(bar);
+
+  function applySettings() {
+    const root = document.documentElement;
+    root.style.setProperty("--ar-size", `${SIZES[settings.size]}rem`);
+    if (settings.theme === "auto") delete root.dataset.theme; else root.dataset.theme = settings.theme;
+    for (const group of ["harakat", "translation", "theme"]) {
+      for (const b of $(group).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === settings[group]));
+    }
+    $("smaller").disabled = settings.size === 0;
+    $("larger").disabled = settings.size === SIZES.length - 1;
+    refreshHarakat();
+    refreshTranslations();
+  }
+
+  // Changing harakat, size or translation reflows the text, so hold the reader's place.
+  function change(name, value) {
+    const top = bar.offsetHeight;
+    const anchor = scrollY > 0 && [...main.querySelectorAll(".w, .flagrow")].find((n) => n.getBoundingClientRect().top >= top);
+    const before = anchor && anchor.getBoundingClientRect().top;
+    settings[name] = value;
+    write(SETTINGS_KEY, settings);
+    hideTip();
+    applySettings();
+    if (anchor) scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: "instant" });
+    refreshPage();
+  }
+  for (const group of ["harakat", "translation", "theme"]) {
+    $(group).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) change(group, b.dataset.v); });
+  }
+  $("smaller").addEventListener("click", () => change("size", Math.max(0, settings.size - 1)));
+  $("larger").addEventListener("click", () => change("size", Math.min(SIZES.length - 1, settings.size + 1)));
+
+  /* ---------- routing: #/s/<section>[/<flag key>] and #/review ---------- */
+
+  function go(first) {
+    hideTip();
+    openNav(false);
+    const [, view, id, key] = location.hash.split("/").map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
+    const section = sections.find((s) => s.id === id) || route.section || sections[0];
+    route = { view: view === "review" ? "review" : "read", section };
+    const review = route.view === "review";
+
+    if (review) {
+      $("where-ar").classList.remove("h");
+      $("where-ar").textContent = "المراجعة";
+      $("where-en").textContent = "Flagged words";
+      $("where-page").textContent = "";
+      $("review-toggle").setAttribute("aria-current", "page");
+      renderReview();
+    } else {
+      arText($("where-ar"), section.title_ar, section.title_bare);
+      $("where-en").textContent = `${section.i + 1} of ${sections.length}: ${section.title_en}`;
+      $("review-toggle").removeAttribute("aria-current");
+      renderReading(section);
+    }
+    for (const a of nav.querySelectorAll("a")) {
+      if (!review && a.dataset.id === section.id) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    }
+    const target = key && [...main.querySelectorAll(".w")].find((w) => w.dataset.key === key);
+    if (target) {
+      target.scrollIntoView({ block: "center", behavior: "instant" });
+      target.focus({ preventScroll: true });
+    } else if (!first) {
+      scrollTo({ top: 0, behavior: "instant" });
+      const h = main.querySelector("h1");
+      h.tabIndex = -1;
+      h.focus({ preventScroll: true });
+    }
+    refreshPage();
+  }
+
+  /* ---------- start ---------- */
+
+  loadSettings();
+  applySettings();
+  loadData().then((data) => {
+    prepare(data);
+    loadFlags();
+    $("count").textContent = knownFlags().length;
+    buildNav();
+    go(true);
+    addEventListener("hashchange", () => go(false));
+    // Keep two open tabs from overwriting each other's flags.
+    addEventListener("storage", (e) => {
+      if (e.key !== FLAGS_KEY && e.key !== null) return;
+      loadFlags();
+      $("count").textContent = knownFlags().length;
+      if (route.view === "review") renderReview(); else refreshFlagMarks();
+    });
+  }).catch((err) => {
+    console.error(err);
+    main.replaceChildren(en("p", `Could not load the text. ${DATA_FILE} or data.js must sit beside index.html.`, "msg"));
+  });
+})();

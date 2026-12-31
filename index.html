@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nur al-Idah: Kitab al-Tahara</title>
+<script>
+  // Set the theme before first paint so a manual override does not flash.
+  try {
+    var t = JSON.parse(localStorage.getItem("nur-tahara.settings") || "{}").theme;
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="style.css">
+<!-- The only external request. Loaded without blocking, so the page still opens offline. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" media="print" onload="this.media='all'">
+<script src="titles-bare.js" defer></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header id="bar">
+  <div class="row where">
+    <button id="nav-toggle" type="button" aria-expanded="false" aria-controls="nav">
+      <span id="where-ar" class="ar"></span>
+      <span id="where-en" lang="en" dir="ltr"></span>
+    </button>
+    <span id="where-page" lang="en" dir="ltr"></span>
+    <button id="review-toggle" type="button" lang="en" dir="ltr">Review <span id="count">0</span></button>
+  </div>
+  <div class="row controls">
+    <div class="seg" id="harakat" role="group" aria-label="Harakat">
+      <button type="button" data-v="on">بالحركات</button>
+      <button type="button" data-v="off">بدون حركات</button>
+    </div>
+    <div class="seg" id="translation" role="group" aria-label="Translation" lang="en" dir="ltr">
+      <span class="seg-label">Translation</span>
+      <button type="button" data-v="off">Off</button>
+      <button type="button" data-v="click">On click</button>
+      <button type="button" data-v="always">Always</button>
+    </div>
+    <div class="seg" role="group" aria-label="Arabic font size" lang="en" dir="ltr">
+      <button type="button" id="smaller" aria-label="Smaller Arabic">A-</button>
+      <button type="button" id="larger" aria-label="Larger Arabic">A+</button>
+    </div>
+    <div class="seg" id="theme" role="group" aria-label="Theme" lang="en" dir="ltr">
+      <button type="button" data-v="auto">Auto</button>
+      <button type="button" data-v="light">Light</button>
+      <button type="button" data-v="dark">Dark</button>
+    </div>
+  </div>
+  <nav id="nav" aria-label="Sections" hidden></nav>
+</header>
+<main id="main"><p class="msg" lang="en" dir="ltr">Loading...</p></main>
+<footer id="about" lang="en" dir="ltr">Study aid, not a checked edition. The word meanings, and the vowel marks and translations on a few added passages, were written by an AI (Claude) and have not been checked by a teacher. Check them against your printed copy.</footer>
+<div id="tip" role="tooltip" lang="en" dir="ltr" hidden></div>
+<div id="notice" role="status" lang="en" dir="ltr"></div>
+<noscript><p dir="ltr" lang="en">This page needs JavaScript.</p></noscript>
+</body>
+</html>
