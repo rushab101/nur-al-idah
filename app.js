@@ -40,7 +40,7 @@
     catch { notice("This browser would not save that. Export your flags before closing."); return false; }
   }
 
-  const settings = { harakat: "on", translation: "click", size: 2, theme: "auto" };
+  const settings = { harakat: "on", translation: "click", wordclick: "both", size: 2, theme: "auto" };
 
   function loadSettings() {
     let s;
@@ -48,6 +48,7 @@
     if (!isObject(s)) return;
     if (["on", "off"].includes(s.harakat)) settings.harakat = s.harakat;
     if (["off", "click", "always"].includes(s.translation)) settings.translation = s.translation;
+    if (["listen", "flag", "both"].includes(s.wordclick)) settings.wordclick = s.wordclick;
     if (["auto", "light", "dark"].includes(s.theme)) settings.theme = s.theme;
     if (Number.isInteger(s.size) && SIZES[s.size]) settings.size = s.size;
   }
@@ -288,8 +289,11 @@
   main.addEventListener("click", (e) => {
     const w = e.target.closest(".w");
     if (w) {
-      toggleFlag(w.dataset.key);
-      w.setAttribute("aria-pressed", String(flags.has(w.dataset.key)));
+      if (settings.wordclick !== "flag") say(lookup(w.dataset.key).token.ar);
+      if (settings.wordclick !== "listen") {
+        toggleFlag(w.dataset.key);
+        w.setAttribute("aria-pressed", String(flags.has(w.dataset.key)));
+      }
       return;
     }
     const box = e.target.closest(".sentence");
@@ -304,6 +308,22 @@
     e.preventDefault();
     if (!e.repeat) e.target.click();
   });
+
+  /* ---------- word audio: one recording per distinct word, made by make-audio/make-audio.py ---------- */
+
+  // FNV-1a of the word with its harakat, same as name() in make-audio.py
+  function audioName(word) {
+    let h = 0x811c9dc5;
+    for (const b of new TextEncoder().encode(word)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+    return h.toString(16).padStart(8, "0");
+  }
+  const player = new Audio();
+  function say(word) {
+    player.src = `audio/${audioName(word)}.mp3`;
+    player.play().catch((err) => {
+      if (err.name !== "AbortError") notice("Could not play that word."); // AbortError: another word was clicked
+    });
+  }
 
   /* ---------- word tooltip: word.en only, nothing when it is null ---------- */
 
@@ -364,7 +384,7 @@
       for (const f of items) {
         g.append(el("article", { className: "flagrow" },
           el("div", { className: "flaghead" },
-            el("span", { className: "flagword", lang: "ar", dir: "rtl" }, f.token.ar),
+            el("button", { type: "button", className: "flagword", lang: "ar", dir: "rtl", title: "Listen", onclick: () => say(f.token.ar) }, f.token.ar),
             el("a", { href: `#/s/${encodeURIComponent(s.id)}/${encodeURIComponent(f.key)}`, lang: "en", dir: "ltr", title: "Open in the text" }, pageLabel(f.sentence.page, f.last)),
             button("Unflag", (e) => unflagRow(f.key, e.currentTarget))),
           tokenLine(f.sentence.words, (t, i) => arText(el("span", { className: i === f.index ? "hit" : "" }), t.ar, t.bare)),
@@ -376,13 +396,13 @@
   }
 
   function unflagRow(key, btn) {
-    const at = [...main.querySelectorAll(".flagrow button")].indexOf(btn);
+    const at = [...main.querySelectorAll(".flagrow .plain")].indexOf(btn);
     const y = scrollY;
     flags.delete(key);
     saveFlags();
     renderReview();
     scrollTo({ top: y, behavior: "instant" });
-    const left = main.querySelectorAll(".flagrow button");
+    const left = main.querySelectorAll(".flagrow .plain");
     (left[Math.min(at, left.length - 1)] || main.querySelector("h1")).focus({ preventScroll: true });
   }
 
@@ -487,7 +507,7 @@
     const root = document.documentElement;
     root.style.setProperty("--ar-size", `${SIZES[settings.size]}rem`);
     if (settings.theme === "auto") delete root.dataset.theme; else root.dataset.theme = settings.theme;
-    for (const group of ["harakat", "translation", "theme"]) {
+    for (const group of ["harakat", "translation", "wordclick", "theme"]) {
       for (const b of $(group).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.v === settings[group]));
     }
     $("smaller").disabled = settings.size === 0;
@@ -508,7 +528,7 @@
     if (anchor) scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: "instant" });
     refreshPage();
   }
-  for (const group of ["harakat", "translation", "theme"]) {
+  for (const group of ["harakat", "translation", "wordclick", "theme"]) {
     $(group).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) change(group, b.dataset.v); });
   }
   $("smaller").addEventListener("click", () => change("size", Math.max(0, settings.size - 1)));

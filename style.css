@@ -99,7 +99,8 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
 .group .sub { margin-bottom: .5rem; }
 .flagrow { border-top: 1px solid var(--line); padding: .75rem 0 .5rem; }
 .flaghead { display: flex; align-items: center; gap: 1rem; }
-.flagword { font: 700 calc(var(--ar-size) * 1.2)/2 var(--ar-font); margin-inline-end: auto; }
+.flagword { font: 700 calc(var(--ar-size) * 1.2)/2 var(--ar-font); margin-inline-end: auto; padding: 0 .5rem; border-radius: 6px; }
+.flagword:hover { background: var(--hover); }
 .flagrow .text { font-size: calc(var(--ar-size) * .8); line-height: 2.3; }
 .msg { text-align: left; color: var(--muted); }
 
@@ -127,7 +128,7 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
     color-scheme: light;
     --bg: #fff; --panel: #fff; --ink: #000; --muted: #444; --line: #bbb; --flag: #ffe9b8; --flag-line: #000;
   }
-  #bar, #tip, #notice, .more, .pager, .donerow, .tools, .flagrow button { display: none !important; }
+  #bar, #tip, #notice, .more, .pager, .donerow, .tools, .flagrow .plain { display: none !important; }
   main { max-width: none; padding: 0; }
   .w[aria-pressed="true"], .hit { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .flagrow, .en { break-inside: avoid; }
