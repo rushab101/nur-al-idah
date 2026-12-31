@@ -5,6 +5,7 @@
   const FLAGS_KEY = "nur-tahara.flags";
   const PROGRESS_KEY = "nur-tahara.progress";
   const LEDGER_KEY = "nur-tahara.sync";
+  const REDS_KEY = "nur-tahara.reds";
   const FLAGS_VERSION = 2;
   // Version 1 flags were made before missing words were added inside these two sentences.
   // Flags from that position onward move along by the number of words added.
@@ -99,6 +100,25 @@
   function saveFlags() {
     if (flagsWritable) write(FLAGS_KEY, packFlags());
     $("count").textContent = knownFlags().length;
+    track();
+  }
+
+  // Words written with wrong harakat in the test. They stay until the reader clears them.
+  // Stored as { version: 1, reds: { "b3:5": "<the word as it was written>" } }
+  let reds = new Map();
+  let redsMissing = false;
+  const validRed = (key, v) => /^[^:]+:\d+$/.test(key) && typeof v === "string" && v.length < 100;
+
+  function loadReds() {
+    let r = null;
+    try { r = JSON.parse(localStorage.getItem(REDS_KEY)); } catch { /* start fresh */ }
+    redsMissing = !isObject(r) || r.version !== 1 || !isObject(r.reds);
+    reds = new Map(redsMissing ? [] : Object.entries(r.reds).filter(([key, v]) => validRed(key, v)));
+  }
+  const writeReds = () => write(REDS_KEY, { version: 1, reds: Object.fromEntries(reds) });
+  function saveReds() {
+    writeReds();
+    refreshReds();
     track();
   }
 
@@ -254,6 +274,7 @@
     main.replaceChildren(...body);
     refreshTranslations();
     refreshDone();
+    refreshReds();
   }
 
   function refreshTranslations() {
@@ -265,6 +286,40 @@
       more.hidden = settings.translation !== "click";
       more.setAttribute("aria-expanded", String(open));
     }
+  }
+
+  // Red words in the order of the book, as { key, section }.
+  function redWords() {
+    const out = [];
+    if (reds.size) for (const section of sections) for (const s of section.sentences) s.words.forEach((t, i) => {
+      if (t.word && reds.has(`${s.id}:${i}`)) out.push({ key: `${s.id}:${i}`, section });
+    });
+    return out;
+  }
+  function refreshReds() {
+    const list = redWords();
+    for (const w of main.querySelectorAll(".w")) w.classList.toggle("red", reds.has(w.dataset.key));
+    $("next-red").hidden = !list.length;
+    $("red-count").textContent = list.length;
+    for (const a of nav.querySelectorAll("a")) {
+      const n = list.filter((x) => x.section.id === a.dataset.id).length;
+      a.querySelector(".reds").textContent = n ? `${n} red` : "";
+    }
+  }
+  // Goes to the next red word after the last one visited, or after the place on screen.
+  let lastRed = null;
+  function nextRed() {
+    const list = redWords();
+    if (!list.length) return;
+    let at = list.findIndex((x) => x.key === lastRed) + 1;
+    if (!at) {
+      const here = new Map([...main.querySelectorAll(".w.red")].map((w) => [w.dataset.key, w.getBoundingClientRect().top]));
+      at = list.findIndex((x) => (x.section === route.section ? (here.get(x.key) ?? -1) > bar.offsetHeight : x.section.i > route.section.i));
+    }
+    const { key, section } = list[at] || list[0];
+    lastRed = key;
+    const hash = `#/s/${encodeURIComponent(section.id)}/${encodeURIComponent(key)}`;
+    if (location.hash === hash) go(false); else location.hash = hash;
   }
 
   const wordCount = (s) => s.sentences.reduce((n, x) => n + x.words.filter((t) => t.word).length, 0);
@@ -297,6 +352,7 @@
     const w = e.target.closest(".w");
     if (w) {
       if (settings.wordclick !== "flag") say(lookup(w.dataset.key).token.ar);
+      if (reds.has(w.dataset.key)) { openRed(w); return; }
       if (settings.wordclick !== "listen") {
         toggleFlag(w.dataset.key);
         w.setAttribute("aria-pressed", String(flags.has(w.dataset.key)));
@@ -310,6 +366,15 @@
     if (!revealed.delete(id)) revealed.add(id);
     refreshTranslations();
   });
+  // A red word shows the mistake instead of changing its orange flag, which gets a button there.
+  function openRed(w) {
+    const key = w.dataset.key;
+    hideTip();
+    test.showWrong(w, key, reds.get(key), "Clear red", () => { reds.delete(key); saveReds(); }, {
+      label: flags.has(key) ? "Remove orange" : "Mark orange",
+      onclick: () => { toggleFlag(key); refreshFlagMarks(); },
+    });
+  }
   main.addEventListener("keydown", (e) => {
     if (!e.target.matches(".w") || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
@@ -452,8 +517,9 @@
   function buildNav() {
     nav.replaceChildren(en("p", "", "donecount"), el("ol", {}, ...sections.map((s) => el("li", {},
       el("a", { href: `#/s/${encodeURIComponent(s.id)}`, "data-id": s.id },
-        title("span", s), en("span", s.title_en, "t-en"), el("span", { className: "pg", lang: "en", dir: "ltr" }, en("span", "", "tick"), sectionPages(s)))))));
+        title("span", s), en("span", s.title_en, "t-en"), el("span", { className: "pg", lang: "en", dir: "ltr" }, en("span", "", "reds"), en("span", "", "tick"), sectionPages(s)))))));
     refreshDone();
+    refreshReds();
   }
   function openNav(open) {
     nav.hidden = !open;
@@ -471,6 +537,11 @@
   $("review-toggle").addEventListener("click", () => {
     location.hash = route.view === "review" ? `#/s/${encodeURIComponent(route.section.id)}` : "#/review";
   });
+
+  $("test").addEventListener("click", () => {
+    location.hash = `#/${route.view === "test" ? "s" : "t"}/${encodeURIComponent(route.section.id)}`;
+  });
+  $("next-red").addEventListener("click", nextRed);
 
   function refreshPage() {
     if (route.view !== "read") return;
@@ -526,7 +597,7 @@
   // Changing harakat, size or translation reflows the text, so hold the reader's place.
   function change(name, value) {
     const top = bar.offsetHeight;
-    const anchor = scrollY > 0 && [...main.querySelectorAll(".w, .flagrow")].find((n) => n.getBoundingClientRect().top >= top);
+    const anchor = scrollY > 0 && [...main.querySelectorAll(".w, .tw, .flagrow")].find((n) => n.getBoundingClientRect().top >= top);
     const before = anchor && anchor.getBoundingClientRect().top;
     settings[name] = value;
     write(SETTINGS_KEY, settings);
@@ -542,17 +613,23 @@
   $("smaller").addEventListener("click", () => change("size", Math.max(0, settings.size - 1)));
   $("larger").addEventListener("click", () => change("size", Math.min(SIZES.length - 1, settings.size + 1)));
 
-  /* ---------- routing: #/s/<section>[/<flag key>] and #/review ---------- */
+  /* ---------- routing: #/s/<section>[/<word key>], #/t/<section> for the harakat test, and #/review ---------- */
+
+  const test = window.NurTest({
+    el, en, title, tokenLine, notice, write, lookup, say, main,
+    reds: { get: (k) => reds.get(k), set: (k, v) => reds.set(k, v), delete: (k) => reds.delete(k), save: saveReds },
+  });
 
   function go(first) {
     hideTip();
+    test.close();
     openNav(false);
     const [, view, id, key] = location.hash.split("/").map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
     const saved = sentenceById.get(spot);
     const section = sections.find((s) => s.id === id) || route.section || (saved && saved.section) || sections[0];
-    const resume = first || route.view === "review"; // opening the site, or coming back from Review
+    const resume = first || route.view !== "read"; // opening the site, or coming back from Review or a test
     if (!first) { moved = true; resumed = null; }
-    route = { view: view === "review" ? "review" : "read", section };
+    route = { view: view === "review" ? "review" : view === "t" ? "test" : "read", section };
     const review = route.view === "review";
 
     if (review) {
@@ -566,8 +643,10 @@
       arText($("where-ar"), section.title_ar, section.title_bare);
       $("where-en").textContent = `${section.i + 1} of ${sections.length}: ${section.title_en}`;
       $("review-toggle").removeAttribute("aria-current");
-      renderReading(section);
+      if (route.view === "test") { $("where-page").textContent = ""; test.open(section); }
+      else renderReading(section);
     }
+    if (route.view === "test") $("test").setAttribute("aria-current", "page"); else $("test").removeAttribute("aria-current");
     for (const a of nav.querySelectorAll("a")) {
       if (!review && a.dataset.id === section.id) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
@@ -576,7 +655,7 @@
     if (target) {
       target.scrollIntoView({ block: "center", behavior: "instant" });
       target.focus({ preventScroll: true });
-    } else if (resume && !review && saved && saved.section === section && saved.sentence !== section.sentences[0]) {
+    } else if (resume && route.view === "read" && saved && saved.section === section && saved.sentence !== section.sentences[0]) {
       resumed = [...main.querySelectorAll(".sentence")].find((b) => b.dataset.sid === spot);
       toSpot();
       if (first) notice(`Back where you left off: ${pageLabel(saved.sentence.page, saved.last)}`);
@@ -613,6 +692,7 @@
     if (!isObject(x) || !Number.isFinite(x.t)) return false;
     const [kind, name] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
     if (kind === "flag") return /^[^:]+:\d+$/.test(name) && (x.v === null || Number.isFinite(x.v));
+    if (kind === "red") return x.v === null || validRed(name, x.v);
     if (kind === "done") return name !== "" && (x.v === null || Number.isFinite(x.v));
     if (kind === "set") return SYNCED_SETTINGS.includes(name) && CHOICES[name].includes(x.v);
     return key === "spot" && typeof x.v === "string";
@@ -621,6 +701,7 @@
   function localValues() {
     const m = new Map();
     for (const [key, f] of flags) m.set(`flag/${key}`, f.at);
+    for (const [key, v] of reds) m.set(`red/${key}`, v);
     for (const [id, at] of done) m.set(`done/${id}`, Number.isFinite(at) ? at : 0);
     if (spot) m.set("spot", spot);
     for (const name of SYNCED_SETTINGS) m.set(`set/${name}`, settings[name]);
@@ -640,7 +721,7 @@
     };
     for (const [key, v] of local) if (!l.items[key] || l.items[key].v !== v) put(key, v);
     for (const [key, x] of Object.entries(l.items)) {
-      if (x.v !== null && /^(flag|done)\//.test(key) && !local.has(key)) put(key, null);
+      if (x.v !== null && /^(flag|red|done)\//.test(key) && !local.has(key)) put(key, null);
     }
     if (!changed) return;
     saveLedger(l);
@@ -653,6 +734,7 @@
     for (const [key, { v }] of entries) {
       const cut = key.indexOf("/"), kind = cut < 0 ? key : key.slice(0, cut), name = key.slice(cut + 1);
       if (kind === "flag") { if (v === null) flags.delete(name); else flags.set(name, { at: v }); }
+      else if (kind === "red") { if (v === null) reds.delete(name); else reds.set(name, v); }
       else if (kind === "done") { if (v === null) done.delete(name); else done.set(name, v); }
       else if (kind === "set") settings[name] = v;
       else if (sentenceById.has(v)) spot = v;
@@ -660,6 +742,7 @@
       kinds.add(kind);
     }
     if (kinds.has("flag") && flagsWritable) write(FLAGS_KEY, packFlags());
+    if (kinds.has("red")) writeReds();
     if (kinds.has("done") || kinds.has("spot")) write(PROGRESS_KEY, packProgress());
     if (kinds.has("set")) write(SETTINGS_KEY, settings);
     return kinds;
@@ -669,6 +752,7 @@
     const l = loadLedger();
     // Flags that vanished from storage or cannot be read were not removed by the reader.
     if (flagsMissing) adopt(Object.entries(l.items).filter(([key, x]) => key.startsWith("flag/") && x.v !== null && validItem(key, x)));
+    if (redsMissing) adopt(Object.entries(l.items).filter(([key, x]) => key.startsWith("red/") && x.v !== null && validItem(key, x)));
     track();
   }
 
@@ -704,6 +788,7 @@
         renderReview();
         scrollTo({ top: y, behavior: "instant" });
       } else refreshFlagMarks();
+      refreshReds();
       refreshDone();
     }
     if (newer(l.items, items).length) schedulePush(300); else cloudState("Synced");
@@ -819,6 +904,7 @@
   loadData().then((data) => {
     prepare(data);
     loadFlags();
+    loadReds();
     loadProgress();
     startLedger();
     history.scrollRestoration = "manual"; // go() puts the reader back at the saved spot
@@ -830,6 +916,7 @@
     // Keep two open tabs from overwriting each other's flags and progress.
     addEventListener("storage", (e) => {
       if (e.key === PROGRESS_KEY || e.key === null) { loadProgress(); refreshDone(); }
+      if (e.key === REDS_KEY || e.key === null) { loadReds(); refreshReds(); }
       if (e.key !== FLAGS_KEY && e.key !== null) return;
       loadFlags();
       $("count").textContent = knownFlags().length;
