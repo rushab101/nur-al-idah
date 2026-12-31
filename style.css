@@ -43,8 +43,8 @@ a { color: var(--accent); }
 #where-ar::after { content: " ▾"; font-family: var(--ui-font); font-size: .8rem; color: var(--muted); }
 #where-en { font-size: .8rem; color: var(--muted); text-align: right; }
 #where-page { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
-#review-toggle, .plain { border: 1px solid var(--line); border-radius: 6px; padding: .35rem .75rem; white-space: nowrap; }
-#review-toggle:hover { background: var(--hover); }
+#review-toggle, #sync, .plain { border: 1px solid var(--line); border-radius: 6px; padding: .35rem .75rem; white-space: nowrap; }
+#review-toggle:hover, #sync:hover { background: var(--hover); }
 #review-toggle[aria-current] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 #count { font-variant-numeric: tabular-nums; font-weight: 600; }
 .seg { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 6px; }
@@ -104,6 +104,12 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
 .flagrow .text { font-size: calc(var(--ar-size) * .8); line-height: 2.3; }
 .msg { text-align: left; color: var(--muted); }
 
+#sync-box { max-width: 30rem; width: calc(100vw - 2rem); padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); text-align: left; }
+#sync-box::backdrop { background: rgb(0 0 0 / .45); }
+#sync-box h2 { margin: 0; font-size: 1.2rem; }
+#sync-state { font-weight: 600; }
+#sync-box .tools { margin: 1rem 0 0; }
+
 #tip { position: fixed; z-index: 10; max-width: 18rem; padding: .3rem .6rem; border-radius: 5px; background: var(--ink); color: var(--bg); font-size: .9rem; pointer-events: none; }
 #notice { position: fixed; z-index: 11; bottom: 1rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); padding: .6rem 1rem; border-radius: 6px; background: var(--ink); color: var(--bg); }
 #notice:empty { display: none; }
@@ -115,6 +121,8 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
   .seg-label { display: none; }
   #where-ar { white-space: normal !important; font-size: 1.15rem; line-height: 1.6; }
   main { padding-inline: 1rem; }
+  #review-toggle, #sync { padding: .3rem .5rem; font-size: .85rem; }
+  .where { gap: .4rem; }
 }
 /* On short screens (a phone on its side) keep only section and page pinned. */
 @media (max-height: 30rem) { .controls { display: none; } #bar:focus-within .controls, #bar:hover .controls { display: flex; } }

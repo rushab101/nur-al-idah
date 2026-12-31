@@ -12,7 +12,7 @@
   } catch (e) {}
 </script>
 <link rel="stylesheet" href="style.css">
-<!-- The only external request. Loaded without blocking, so the page still opens offline. -->
+<!-- The only external request unless the reader turns on Sync (sync.js). Loaded without blocking, so the page still opens offline. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" media="print" onload="this.media='all'">
 <script src="titles-bare.js" defer></script>
 <script src="app.js" defer></script>
@@ -26,6 +26,7 @@
     </button>
     <span id="where-page" lang="en" dir="ltr"></span>
     <button id="review-toggle" type="button" lang="en" dir="ltr">Review <span id="count">0</span></button>
+    <button id="sync" type="button" lang="en" dir="ltr" aria-haspopup="dialog">Sync</button>
   </div>
   <div class="row controls">
     <div class="seg" id="harakat" role="group" aria-label="Harakat">
@@ -58,6 +59,17 @@
 </header>
 <main id="main"><p class="msg" lang="en" dir="ltr">Loading...</p></main>
 <footer id="about" lang="en" dir="ltr">Study aid, not a checked edition. The word meanings, and the vowel marks and translations on a few added passages, were written by an AI (Claude) and have not been checked by a teacher. Check them against your printed copy. The word audio is a computer voice and can mispronounce words, so follow your teacher over it. Voice: Piper, trained on the <a href="https://www.clartts.com/">ClArTTS</a> recordings (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</footer>
+<dialog id="sync-box" lang="en" dir="ltr" aria-labelledby="sync-title">
+  <h2 id="sync-title">Sync your devices</h2>
+  <p>Sign in with the same Google account on each device to share your flagged words, your page, your finished sections, and the harakat, translation and word click settings. This is optional.</p>
+  <p>Your progress is stored in Google Firebase with your account's email. Only you can open it from this site; the site's owner can see it in the database.</p>
+  <p id="sync-state" role="status">Not signed in.</p>
+  <div class="tools">
+    <button type="button" class="plain" id="sync-in" disabled>Sign in with Google</button>
+    <button type="button" class="plain" id="sync-out" hidden>Sign out</button>
+    <button type="button" class="plain" id="sync-close">Close</button>
+  </div>
+</dialog>
 <div id="tip" role="tooltip" lang="en" dir="ltr" hidden></div>
 <div id="notice" role="status" lang="en" dir="ltr"></div>
 <noscript><p dir="ltr" lang="en">This page needs JavaScript.</p></noscript>

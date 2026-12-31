@@ -4,6 +4,7 @@
   const SETTINGS_KEY = "nur-tahara.settings";
   const FLAGS_KEY = "nur-tahara.flags";
   const PROGRESS_KEY = "nur-tahara.progress";
+  const LEDGER_KEY = "nur-tahara.sync";
   const FLAGS_VERSION = 2;
   // Version 1 flags were made before missing words were added inside these two sentences.
   // Flags from that position onward move along by the number of words added.
@@ -40,22 +41,23 @@
     catch { notice("This browser would not save that. Export your flags before closing."); return false; }
   }
 
+  const CHOICES = {
+    harakat: ["on", "off"], translation: ["off", "click", "always"],
+    wordclick: ["listen", "flag", "both"], theme: ["auto", "light", "dark"],
+  };
   const settings = { harakat: "on", translation: "click", wordclick: "both", size: 2, theme: "auto" };
 
   function loadSettings() {
     let s;
     try { s = JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch { /* use defaults */ }
     if (!isObject(s)) return;
-    if (["on", "off"].includes(s.harakat)) settings.harakat = s.harakat;
-    if (["off", "click", "always"].includes(s.translation)) settings.translation = s.translation;
-    if (["listen", "flag", "both"].includes(s.wordclick)) settings.wordclick = s.wordclick;
-    if (["auto", "light", "dark"].includes(s.theme)) settings.theme = s.theme;
+    for (const [name, allowed] of Object.entries(CHOICES)) if (allowed.includes(s[name])) settings[name] = s[name];
     if (Number.isInteger(s.size) && SIZES[s.size]) settings.size = s.size;
   }
 
   // Stored and exported as { version: 2, flags: { "b3:5": { at: <ms> } } }
   let flags = new Map();
-  let flagsWritable = true;
+  let flagsWritable = true, flagsMissing = false;
 
   function parseFlags(obj) {
     if (!isObject(obj) || ![1, FLAGS_VERSION].includes(obj.version) || !isObject(obj.flags)) return null;
@@ -75,12 +77,14 @@
     let raw = null;
     try { raw = localStorage.getItem(FLAGS_KEY); }
     catch { notice("Storage is blocked in this browser, so flags will not be kept."); }
+    flagsMissing = raw === null;
     if (raw === null) { flags = new Map(); return; }
     let parsed = null;
     try { parsed = parseFlags(JSON.parse(raw)); } catch { /* handled below */ }
     if (parsed) { flags = parsed; return; }
     // Unknown version or damaged: keep the original under another key, never overwrite it.
     flags = new Map();
+    flagsMissing = true;
     const backup = `${FLAGS_KEY}.backup-${Date.now()}`;
     try {
       localStorage.setItem(backup, raw);
@@ -95,6 +99,7 @@
   function saveFlags() {
     if (flagsWritable) write(FLAGS_KEY, packFlags());
     $("count").textContent = knownFlags().length;
+    track();
   }
 
   // Where the reader stopped, and which sections are finished.
@@ -117,6 +122,7 @@
     clearTimeout(spotTimer);
     spotTimer = null;
     try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(packProgress())); } catch { /* not worth interrupting reading */ }
+    track();
   }
   function saveSpot(sid) {
     if (sid === spot) return;
@@ -240,6 +246,7 @@
       onclick: () => {
         if (!done.delete(s.id)) done.set(s.id, Date.now());
         write(PROGRESS_KEY, packProgress());
+        track();
         refreshDone();
       },
     });
@@ -407,7 +414,7 @@
   }
 
   function clearAll() {
-    if (!confirm(`Remove all ${flags.size} flags? This cannot be undone unless you have exported them.`)) return;
+    if (!confirm(`Remove all ${flags.size} flags${cloudUser ? " on all your synced devices" : ""}? This cannot be undone unless you have exported them.`)) return;
     flags.clear();
     saveFlags();
     renderReview();
@@ -523,6 +530,7 @@
     const before = anchor && anchor.getBoundingClientRect().top;
     settings[name] = value;
     write(SETTINGS_KEY, settings);
+    track();
     hideTip();
     applySettings();
     if (anchor) scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: "instant" });
@@ -581,6 +589,229 @@
     refreshPage();
   }
 
+  /* ---------- sync between devices ---------- */
+
+  // The ledger holds every synced item with the time it last changed: { v: value or null if removed, t: <ms> }.
+  // Merging two devices keeps the newer change of each item. It is kept while signed out too, so that
+  // changes made before signing in, or offline, carry the right time.
+  // Font size and theme stay separate on each device.
+  const SYNCED_SETTINGS = ["harakat", "translation", "wordclick"];
+
+  function loadLedger() {
+    try {
+      const l = JSON.parse(localStorage.getItem(LEDGER_KEY));
+      if (isObject(l) && l.version === 1 && isObject(l.items)) return l;
+    } catch { /* start fresh */ }
+    return { version: 1, uid: null, on: false, items: {}, fresh: true };
+  }
+  function saveLedger(l) {
+    delete l.fresh;
+    return write(LEDGER_KEY, l);
+  }
+
+  function validItem(key, x) {
+    if (!isObject(x) || !Number.isFinite(x.t)) return false;
+    const [kind, name] = [key.slice(0, key.indexOf("/")), key.slice(key.indexOf("/") + 1)];
+    if (kind === "flag") return /^[^:]+:\d+$/.test(name) && (x.v === null || Number.isFinite(x.v));
+    if (kind === "done") return name !== "" && (x.v === null || Number.isFinite(x.v));
+    if (kind === "set") return SYNCED_SETTINGS.includes(name) && CHOICES[name].includes(x.v);
+    return key === "spot" && typeof x.v === "string";
+  }
+
+  function localValues() {
+    const m = new Map();
+    for (const [key, f] of flags) m.set(`flag/${key}`, f.at);
+    for (const [id, at] of done) m.set(`done/${id}`, Number.isFinite(at) ? at : 0);
+    if (spot) m.set("spot", spot);
+    for (const name of SYNCED_SETTINGS) m.set(`set/${name}`, settings[name]);
+    return m;
+  }
+
+  // Notes in the ledger whatever differs from it, then sends it if signed in.
+  function track() {
+    const l = loadLedger(), now = Date.now(), local = localValues();
+    let changed = Boolean(l.fresh);
+    const put = (key, v) => {
+      const old = l.items[key];
+      // On the very first run the real time is known only for flags and finished sections.
+      const t = l.fresh ? Math.max(1, typeof v === "number" ? v : 1) : Math.max(now, old ? old.t + 1 : 0);
+      l.items[key] = { v, t };
+      changed = true;
+    };
+    for (const [key, v] of local) if (!l.items[key] || l.items[key].v !== v) put(key, v);
+    for (const [key, x] of Object.entries(l.items)) {
+      if (x.v !== null && /^(flag|done)\//.test(key) && !local.has(key)) put(key, null);
+    }
+    if (!changed) return;
+    saveLedger(l);
+    if (cloudUser) schedulePush(3000);
+  }
+
+  // Puts ledger items into the page's own state. Returns what kinds changed.
+  function adopt(entries) {
+    const kinds = new Set();
+    for (const [key, { v }] of entries) {
+      const cut = key.indexOf("/"), kind = cut < 0 ? key : key.slice(0, cut), name = key.slice(cut + 1);
+      if (kind === "flag") { if (v === null) flags.delete(name); else flags.set(name, { at: v }); }
+      else if (kind === "done") { if (v === null) done.delete(name); else done.set(name, v); }
+      else if (kind === "set") settings[name] = v;
+      else if (sentenceById.has(v)) spot = v;
+      else continue;
+      kinds.add(kind);
+    }
+    if (kinds.has("flag") && flagsWritable) write(FLAGS_KEY, packFlags());
+    if (kinds.has("done") || kinds.has("spot")) write(PROGRESS_KEY, packProgress());
+    if (kinds.has("set")) write(SETTINGS_KEY, settings);
+    return kinds;
+  }
+
+  function startLedger() {
+    const l = loadLedger();
+    // Flags that vanished from storage or cannot be read were not removed by the reader.
+    if (flagsMissing) adopt(Object.entries(l.items).filter(([key, x]) => key.startsWith("flag/") && x.v !== null && validItem(key, x)));
+    track();
+  }
+
+  // On equal times both devices must pick the same winner, so compare the values.
+  const beats = (x, y) => x.t > y.t || (x.t === y.t && x.v !== y.v && String(x.v) > String(y.v));
+  const newer = (from, than) => Object.entries(from).filter(([key, x]) => validItem(key, x) && !(validItem(key, than[key]) && !beats(x, than[key])));
+
+  function receive(saved) {
+    if (saved && saved.flagsVersion !== FLAGS_VERSION) {
+      stopListening();
+      cloudState("Refresh the page to keep syncing");
+      return;
+    }
+    writeSpot();
+    const l = loadLedger(), items = saved && isObject(saved.items) ? saved.items : {};
+    const incoming = newer(items, l.items);
+    if (incoming.length) {
+      const before = spot;
+      for (const [key, x] of incoming) l.items[key] = { v: x.v, t: x.t };
+      saveLedger(l);
+      const kinds = adopt(incoming);
+      $("count").textContent = knownFlags().length;
+      const deep = location.hash.split("/").length > 3;
+      if (kinds.has("set")) applySettings();
+      if (kinds.has("spot") && spot !== before && route.view === "read" && !deep && (!moved || document.hidden)) {
+        // Nobody is reading here right now, so go to where the other device stopped.
+        moved = false;
+        route.section = sentenceById.get(spot).section;
+        history.replaceState(null, "", `#/s/${encodeURIComponent(route.section.id)}`);
+        go(true);
+      } else if (route.view === "review") {
+        const y = scrollY;
+        renderReview();
+        scrollTo({ top: y, behavior: "instant" });
+      } else refreshFlagMarks();
+      refreshDone();
+    }
+    if (newer(l.items, items).length) schedulePush(300); else cloudState("Synced");
+  }
+
+  let cloud = null, cloudUser = null, unlisten = null, pushTimer = null;
+
+  function cloudState(text) {
+    // The button has room for one word; the box gives the full message.
+    $("sync").textContent = !cloudUser ? "Sync" : ["Synced", "Saving", "Syncing", "Offline"].includes(text) ? text : "Sync !";
+    $("sync-state").textContent = cloudUser ? `${text}. Signed in as ${cloudUser.email}.` : text;
+    $("sync-in").hidden = Boolean(cloudUser);
+    $("sync-out").hidden = !cloudUser;
+    $("sync-in").disabled = !cloud;
+  }
+  function stopListening() {
+    if (unlisten) unlisten();
+    unlisten = null;
+    clearTimeout(pushTimer);
+    pushTimer = null;
+  }
+
+  function schedulePush(ms) {
+    if (!unlisten) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(push, ms);
+    cloudState(navigator.onLine ? "Saving" : "Offline");
+  }
+  async function push() {
+    clearTimeout(pushTimer);
+    pushTimer = null;
+    if (!unlisten) return;
+    try {
+      await cloud.push(cloudUser.uid, (saved) => {
+        if (saved && saved.flagsVersion !== FLAGS_VERSION) return null;
+        const send = newer(loadLedger().items, saved && isObject(saved.items) ? saved.items : {});
+        return send.length ? { flagsVersion: FLAGS_VERSION, items: Object.fromEntries(send) } : null;
+      });
+      if (cloudUser && unlisten && !pushTimer) cloudState("Synced");
+    } catch (err) {
+      console.warn("Sync:", err.code || err);
+      if (!unlisten) return;
+      schedulePush(30000);
+      cloudState(navigator.onLine ? "Not saved yet" : "Offline");
+    }
+  }
+  addEventListener("online", () => { if (unlisten) schedulePush(300); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) { writeSpot(); if (pushTimer) push(); }
+    else if (unlisten) moved = false; // coming back to this device: follow the other one until the reader moves
+  });
+
+  async function connectCloud() {
+    if (cloud) return;
+    cloudState("Connecting");
+    try {
+      if (!window.NurCloud) await new Promise((ok, fail) => document.head.append(el("script", { src: "sync.js", onload: ok, onerror: fail })));
+      cloud = await window.NurCloud;
+    } catch (err) {
+      console.warn("Sync:", err);
+      window.NurCloud = undefined;
+      cloudState("Could not reach the sync service. Check your connection, then close and open this box to retry.");
+      return;
+    }
+    cloud.onUser((user) => {
+      stopListening();
+      cloudUser = null;
+      const l = loadLedger();
+      if (!user) { cloudState(l.on ? "You have been signed out. Sign in again to keep syncing." : "Not signed in."); return; }
+      if (l.uid && l.uid !== user.uid && !confirm("The progress on this device was synced with a different account. Add it to this account?")) {
+        cloud.signOut();
+        return;
+      }
+      cloudUser = user;
+      l.uid = user.uid;
+      l.on = true;
+      saveLedger(l);
+      cloudState("Syncing");
+      const failed = (err) => {
+        console.warn("Sync:", err.code || err);
+        stopListening();
+        cloudState("Sync stopped. Refresh the page to try again");
+      };
+      unlisten = cloud.listen(user.uid, receive, failed);
+    });
+  }
+
+  $("sync").addEventListener("click", () => {
+    $("sync-box").showModal();
+    if (location.protocol === "file:") $("sync-state").textContent = "Syncing works on the website, not on this offline copy.";
+    else connectCloud();
+  });
+  $("sync-close").addEventListener("click", () => $("sync-box").close());
+  $("sync-in").addEventListener("click", () => cloud.signIn().catch((err) => {
+    if (["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(err.code)) return;
+    console.warn("Sync:", err.code || err);
+    $("sync-state").textContent = err.code === "auth/popup-blocked"
+      ? "The browser blocked the sign-in window. Allow pop-ups for this site and try again."
+      : "Sign-in did not work. Please try again.";
+  }));
+  $("sync-out").addEventListener("click", async () => {
+    await push();
+    const l = loadLedger();
+    l.on = false;
+    saveLedger(l);
+    cloud.signOut();
+  });
+
   /* ---------- start ---------- */
 
   loadSettings();
@@ -589,11 +820,13 @@
     prepare(data);
     loadFlags();
     loadProgress();
+    startLedger();
     history.scrollRestoration = "manual"; // go() puts the reader back at the saved spot
     $("count").textContent = knownFlags().length;
     buildNav();
     go(true);
     addEventListener("hashchange", () => go(false));
+    if (loadLedger().on && location.protocol !== "file:") connectCloud();
     // Keep two open tabs from overwriting each other's flags and progress.
     addEventListener("storage", (e) => {
       if (e.key === PROGRESS_KEY || e.key === null) { loadProgress(); refreshDone(); }
