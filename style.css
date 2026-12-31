@@ -85,6 +85,12 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
 .pager .ar { display: block; font-size: 1.25rem; line-height: 2; }
 .pager small { color: var(--muted); }
 
+.donerow { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: 2rem; }
+.done[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.donecount { color: var(--muted); font-size: .85rem; }
+#nav > .donecount { max-width: 60rem; margin: 0 auto; padding: .75rem 1.5rem 0; text-align: right; }
+#nav .tick { color: var(--accent); font-weight: 600; margin-right: .75rem; }
+
 /* Review */
 .tools { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0 1.5rem; justify-content: flex-end; }
 .tools .plain:disabled { opacity: .45; cursor: default; background: none; }
@@ -121,7 +127,7 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
     color-scheme: light;
     --bg: #fff; --panel: #fff; --ink: #000; --muted: #444; --line: #bbb; --flag: #ffe9b8; --flag-line: #000;
   }
-  #bar, #tip, #notice, .more, .pager, .tools, .flagrow button { display: none !important; }
+  #bar, #tip, #notice, .more, .pager, .donerow, .tools, .flagrow button { display: none !important; }
   main { max-width: none; padding: 0; }
   .w[aria-pressed="true"], .hit { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .flagrow, .en { break-inside: avoid; }

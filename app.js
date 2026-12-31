@@ -3,6 +3,7 @@
   const DATA_FILE = "nur-al-idah-tahara.json";
   const SETTINGS_KEY = "nur-tahara.settings";
   const FLAGS_KEY = "nur-tahara.flags";
+  const PROGRESS_KEY = "nur-tahara.progress";
   const FLAGS_VERSION = 2;
   // Version 1 flags were made before missing words were added inside these two sentences.
   // Flags from that position onward move along by the number of words added.
@@ -94,6 +95,35 @@
     if (flagsWritable) write(FLAGS_KEY, packFlags());
     $("count").textContent = knownFlags().length;
   }
+
+  // Where the reader stopped, and which sections are finished.
+  // Stored as { version: 1, spot: "<sentence id>", done: { "<section id>": <ms> } }
+  let spot = null;
+  let done = new Map();
+
+  function loadProgress() {
+    let p;
+    try { p = JSON.parse(localStorage.getItem(PROGRESS_KEY)); } catch { /* start fresh */ }
+    if (!isObject(p) || p.version !== 1) p = {};
+    spot = sentenceById.has(p.spot) ? p.spot : null;
+    done = new Map(Object.entries(isObject(p.done) ? p.done : {}));
+  }
+  const packProgress = () => ({ version: 1, spot, done: Object.fromEntries(done) });
+
+  let spotTimer = null;
+  function writeSpot() {
+    if (spotTimer === null) return;
+    clearTimeout(spotTimer);
+    spotTimer = null;
+    try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(packProgress())); } catch { /* not worth interrupting reading */ }
+  }
+  function saveSpot(sid) {
+    if (sid === spot) return;
+    spot = sid;
+    clearTimeout(spotTimer);
+    spotTimer = setTimeout(writeSpot, 400);
+  }
+  addEventListener("pagehide", writeSpot);
 
   /* ---------- data ---------- */
 
@@ -204,9 +234,18 @@
     for (const [n, label] of [[sections[s.i - 1], "Previous"], [sections[s.i + 1], "Next"]]) {
       pager.append(n ? el("a", { href: `#/s/${encodeURIComponent(n.id)}` }, en("small", label), title("span", n)) : el("span"));
     }
-    body.push(pager);
+    const doneButton = el("button", {
+      type: "button", className: "plain done", lang: "en", dir: "ltr",
+      onclick: () => {
+        if (!done.delete(s.id)) done.set(s.id, Date.now());
+        write(PROGRESS_KEY, packProgress());
+        refreshDone();
+      },
+    });
+    body.push(el("div", { className: "donerow" }, doneButton, en("span", "", "donecount")), pager);
     main.replaceChildren(...body);
     refreshTranslations();
+    refreshDone();
   }
 
   function refreshTranslations() {
@@ -218,6 +257,23 @@
       more.hidden = settings.translation !== "click";
       more.setAttribute("aria-expanded", String(open));
     }
+  }
+
+  const wordCount = (s) => s.sentences.reduce((n, x) => n + x.words.filter((t) => t.word).length, 0);
+  function refreshDone() {
+    const finished = sections.filter((s) => done.has(s.id));
+    const share = finished.reduce((n, s) => n + wordCount(s), 0) / sections.reduce((n, s) => n + wordCount(s), 0);
+    const percent = finished.length === sections.length ? 100 : Math.min(99, Math.round(share * 100));
+    const summary = `${finished.length} of ${sections.length} sections done, ${percent}% of the text`;
+    for (const n of document.querySelectorAll(".donecount")) n.textContent = summary;
+    for (const a of nav.querySelectorAll("a")) {
+      a.querySelector(".tick").textContent = done.has(a.dataset.id) ? "✓ Done" : "";
+    }
+    const button = main.querySelector(".done");
+    if (!button) return;
+    const isDone = done.has(route.section.id);
+    button.setAttribute("aria-pressed", String(isDone));
+    button.textContent = isDone ? "✓ Section done" : "Mark section as done";
   }
 
   function toggleFlag(key) {
@@ -367,9 +423,10 @@
   /* ---------- bar ---------- */
 
   function buildNav() {
-    nav.replaceChildren(el("ol", {}, ...sections.map((s) => el("li", {},
+    nav.replaceChildren(en("p", "", "donecount"), el("ol", {}, ...sections.map((s) => el("li", {},
       el("a", { href: `#/s/${encodeURIComponent(s.id)}`, "data-id": s.id },
-        title("span", s), en("span", s.title_en, "t-en"), en("span", sectionPages(s), "pg"))))));
+        title("span", s), en("span", s.title_en, "t-en"), el("span", { className: "pg", lang: "en", dir: "ltr" }, en("span", "", "tick"), sectionPages(s)))))));
+    refreshDone();
   }
   function openNav(open) {
     nav.hidden = !open;
@@ -400,7 +457,20 @@
     if (!current) return;
     const { sentence, last } = sentenceById.get(current.dataset.sid);
     $("where-page").textContent = pageLabel(sentence.page, last);
+    if (moved) saveSpot(sentence.id);
   }
+
+  // The saved spot changes only once the reader moves, not because a page was opened.
+  let moved = false, resumed = null;
+  function toSpot() {
+    resumed?.scrollIntoView({ block: "start", behavior: "instant" });
+    refreshPage();
+  }
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    addEventListener(type, () => { moved = true; resumed = null; }, { passive: true, capture: true });
+  }
+  // The Arabic font can arrive after the text is placed and push it down.
+  document.fonts?.addEventListener("loadingdone", () => { if (resumed) toSpot(); });
   let ticking = false;
   addEventListener("scroll", () => {
     hideTip();
@@ -450,7 +520,10 @@
     hideTip();
     openNav(false);
     const [, view, id, key] = location.hash.split("/").map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
-    const section = sections.find((s) => s.id === id) || route.section || sections[0];
+    const saved = sentenceById.get(spot);
+    const section = sections.find((s) => s.id === id) || route.section || (saved && saved.section) || sections[0];
+    const resume = first || route.view === "review"; // opening the site, or coming back from Review
+    if (!first) { moved = true; resumed = null; }
     route = { view: view === "review" ? "review" : "read", section };
     const review = route.view === "review";
 
@@ -475,6 +548,10 @@
     if (target) {
       target.scrollIntoView({ block: "center", behavior: "instant" });
       target.focus({ preventScroll: true });
+    } else if (resume && !review && saved && saved.section === section && saved.sentence !== section.sentences[0]) {
+      resumed = [...main.querySelectorAll(".sentence")].find((b) => b.dataset.sid === spot);
+      toSpot();
+      if (first) notice(`Back where you left off: ${pageLabel(saved.sentence.page, saved.last)}`);
     } else if (!first) {
       scrollTo({ top: 0, behavior: "instant" });
       const h = main.querySelector("h1");
@@ -491,12 +568,15 @@
   loadData().then((data) => {
     prepare(data);
     loadFlags();
+    loadProgress();
+    history.scrollRestoration = "manual"; // go() puts the reader back at the saved spot
     $("count").textContent = knownFlags().length;
     buildNav();
     go(true);
     addEventListener("hashchange", () => go(false));
-    // Keep two open tabs from overwriting each other's flags.
+    // Keep two open tabs from overwriting each other's flags and progress.
     addEventListener("storage", (e) => {
+      if (e.key === PROGRESS_KEY || e.key === null) { loadProgress(); refreshDone(); }
       if (e.key !== FLAGS_KEY && e.key !== null) return;
       loadFlags();
       $("count").textContent = knownFlags().length;
