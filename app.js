@@ -176,7 +176,9 @@
     }
   }
 
+  let bookParts = [];
   function prepare(data) {
+    bookParts = data.parts;
     const bareTitles = window.NUR_TITLES_BARE || {};
     const all = data.parts.flatMap((p, part) => p.sections.map((s, n) => ({ ...s, part, n })));
     sections = all.map((s, i) => {
@@ -355,9 +357,13 @@
     for (const w of main.querySelectorAll(".w")) w.setAttribute("aria-pressed", String(flags.has(w.dataset.key)));
   }
 
+  let pressed = [0, 0];
+  main.addEventListener("pointerdown", (e) => { pressed = [e.clientX, e.clientY]; }, { passive: true });
   main.addEventListener("click", (e) => {
     const w = e.target.closest(".w");
     if (w) {
+      // Dragging over part of a word highlights it; that is not a click.
+      if (!getSelection().isCollapsed && e.detail && Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) > 6) return;
       if (settings.wordclick !== "flag") say(lookup(w.dataset.key).token.ar);
       if (reds.has(w.dataset.key)) { openRed(w); return; }
       if (settings.wordclick !== "listen") {
@@ -650,9 +656,18 @@
     reds: { get: (k) => reds.get(k), set: (k, v) => reds.set(k, v), delete: (k) => reds.delete(k), save: saveReds },
   });
 
+  const ask = window.NurAsk({
+    el, en, main, sentenceById,
+    sections: () => sections, parts: () => bookParts,
+    reading: () => route.view === "read",
+    allowed: () => Boolean(cloudUser),
+    generate: (request) => cloud.generate(request),
+  });
+
   function go(first) {
     hideTip();
     test.close();
+    ask.close();
     openNav(false);
     const [, view, id, key] = location.hash.split("/").map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
     const saved = sentenceById.get(spot);
@@ -916,7 +931,8 @@
   $("sync-in").addEventListener("click", () => cloud.signIn().catch((err) => {
     if (["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(err.code)) return;
     console.warn("Sync:", err.code || err);
-    $("sync-state").textContent = err.code === "auth/popup-blocked"
+    $("sync-state").textContent = err.code === "auth/admin-restricted-operation" ? "This site is not taking new accounts."
+      : err.code === "auth/popup-blocked"
       ? "The browser blocked the sign-in window. Allow pop-ups for this site and try again."
       : "Sign-in did not work. Please try again.";
   }));

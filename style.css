@@ -159,6 +159,25 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
 #sync-state { font-weight: 600; }
 #sync-box .tools, #hand-box .tools { margin: 1rem 0 0; }
 
+#ask-pill { position: fixed; z-index: 9; padding: .45rem .9rem; border-radius: 99px; background: var(--accent); color: var(--on-accent); font-weight: 600; box-shadow: 0 4px 14px rgb(0 0 0 / .3); }
+#ask-pill.low { left: 50%; bottom: calc(1.25rem + env(safe-area-inset-bottom)); transform: translateX(-50%); padding: .7rem 1.4rem; }
+.askbox { margin: 1rem 0 1.5rem; padding: 1rem; border: 1px solid var(--accent); border-radius: 10px; background: var(--panel); text-align: left; line-height: 1.55; }
+.askhead, .askform, .askchips { display: flex; gap: .5rem; align-items: center; }
+.askhead { justify-content: space-between; }
+.askchips { flex-wrap: wrap; }
+.askform { margin-top: .75rem; }
+.askform input { flex: 1; min-width: 0; padding: .5rem .7rem; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; font-size: 1rem; }
+.askquote { margin: .6rem 0; padding-inline-start: .7rem; border-inline-start: 3px solid var(--flag-line); color: var(--muted); }
+.askquote[lang="ar"], .askar { font-family: var(--ar-font); font-size: 1.45rem; line-height: 2; }
+.askbox [lang="ar"] { text-align: right; }
+.askme { margin: 1rem 0 .4rem; font-weight: 600; }
+.askanswer p { margin: .4rem 0; }
+.askanswer ul { margin: .4rem 0; padding-inline-start: 1.3rem; }
+.askanswer .asksource { margin-top: .8rem; color: var(--accent); font-weight: 600; }
+.askwait, .asknote, .askbad { color: var(--muted); }
+.asknote { margin: .75rem 0 0; font-size: .82rem; }
+.askcite { padding: 0 .4rem; border: 1px solid var(--line); border-radius: 5px; color: var(--accent); font-size: .8rem; vertical-align: 1px; }
+.askfrom { margin: .4rem 0 .8rem; padding: .5rem .8rem; border-radius: 6px; background: var(--hover); }
 #tip { position: fixed; z-index: 10; max-width: 18rem; padding: .3rem .6rem; border-radius: 5px; background: var(--ink); color: var(--bg); font-size: .9rem; pointer-events: none; }
 #notice { position: fixed; z-index: 11; bottom: 1rem; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 2rem); padding: .6rem 1rem; border-radius: 6px; background: var(--ink); color: var(--bg); }
 #notice:empty { display: none; }
@@ -185,7 +204,7 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
     color-scheme: light;
     --bg: #fff; --panel: #fff; --ink: #000; --muted: #444; --line: #bbb; --flag: #ffe9b8; --flag-line: #000; --red: #ffd0cc; --red-line: #a00;
   }
-  #bar, #tip, #card, #test-tools, #notice, .more, .pager, .donerow, .tools, .flagrow .plain { display: none !important; }
+  #bar, #tip, #card, #ask-pill, .askbox, #test-tools, #notice, .more, .pager, .donerow, .tools, .flagrow .plain { display: none !important; }
   main { max-width: none; padding: 0; }
   .w[aria-pressed="true"], .w.red, .hit { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .flagrow, .en { break-inside: avoid; }

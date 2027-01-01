@@ -13,7 +13,39 @@ window.NurCloud = (async () => {
   });
   const auth = A.getAuth(app), db = F.getFirestore(app);
   const ref = (uid) => F.doc(db, "users", uid);
+  // Ask AI. The libraries load with the first question. App Check proves to Google that the request comes
+  // from this website; the site key below is public by design and works only on this site's domain.
+  let ai = null;
+  const loadAI = () => ai ||= (async () => {
+    const [C, G] = await Promise.all(["app-check", "ai"].map((m) => import(`${base}${m}.js`)));
+    C.initializeAppCheck(app, { provider: new C.ReCaptchaEnterpriseProvider("6LcLKFYuAAAAALhHnCny0Ihe3oIaM3YnQ24ZNZCv"), isTokenAutoRefreshEnabled: false });
+    const service = G.getAI(app, { backend: new G.GoogleAIBackend() });
+    return (model, system) => G.getGenerativeModel(service, { model, systemInstruction: system, generationConfig: { temperature: 0.2, maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: "LOW" } } }, { timeout: 90000 });
+  })();
+  // Tries the models in order. One that is out of free quota, busy or gone hands over to the next.
+  async function generate({ models, system, contents, onText }) {
+    let make;
+    try { make = await loadAI(); } catch (err) { ai = null; throw err; }
+    let failure;
+    for (const name of models) {
+      let text = "";
+      try {
+        const { stream } = await make(name, system).generateContentStream({ contents });
+        for await (const chunk of stream) { text += chunk.text(); if (text) onText(text); }
+        if (text.trim()) return text;
+        failure = Object.assign(new Error("empty answer"), { code: "empty" });
+      } catch (err) {
+        const status = err.customErrorData?.status;
+        if (!failure || status === 429) failure = err; // running out of quota is the useful thing to report
+        if (![404, 429, 500, 503].includes(status)) throw err;
+        console.info("Ask:", name, status);
+      }
+    }
+    throw failure;
+  }
+
   return {
+    generate,
     onUser: (cb) => A.onAuthStateChanged(auth, cb),
     signIn: () => {
       const google = new A.GoogleAuthProvider();
