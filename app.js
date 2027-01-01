@@ -1,6 +1,6 @@
 "use strict";
 (() => {
-  const DATA_FILE = "nur-al-idah-tahara.json";
+  const DATA_FILES = ["nur-al-idah-tahara.json", "nur-al-idah-part2.json"]; // Part 1, Part 2
   const SETTINGS_KEY = "nur-tahara.settings";
   const FLAGS_KEY = "nur-tahara.flags";
   const PROGRESS_KEY = "nur-tahara.progress";
@@ -10,6 +10,7 @@
   // Version 1 flags were made before missing words were added inside these two sentences.
   // Flags from that position onward move along by the number of words added.
   const MOVED_SINCE_V1 = { n4: { from: 11, by: 2 }, un2: { from: 28, by: 1 } };
+  const PART_NAMES = ["Part 1: Taharah", "Part 2: Zakah, Fitr, Hajj"];
   const SIZES = [1.35, 1.6, 1.9, 2.25, 2.7, 3.2]; // rem
 
   const $ = (id) => document.getElementById(id);
@@ -154,14 +155,17 @@
 
   /* ---------- data ---------- */
 
-  let sections = [];
+  let sections = []; // of both parts, in the order of the book
+  const inPart = (part) => sections.filter((s) => s.part === part);
   const sentenceById = new Map(); // id -> { sentence, section }
 
   async function loadData() {
     try {
-      const r = await fetch(DATA_FILE, { cache: "no-cache" });
-      if (!r.ok) throw new Error(r.status);
-      return await r.json();
+      return { parts: await Promise.all(DATA_FILES.map(async (file) => {
+        const r = await fetch(file, { cache: "no-cache" });
+        if (!r.ok) throw new Error(r.status);
+        return r.json();
+      })) };
     } catch {
       await new Promise((ok, fail) => {
         document.head.append(el("script", { src: "data.js", onload: ok, onerror: fail }));
@@ -173,9 +177,10 @@
 
   function prepare(data) {
     const bareTitles = window.NUR_TITLES_BARE || {};
-    sections = data.sections.map((s, i) => {
-      // A sentence can sit on a page that its section's own list leaves out.
-      const pages = [...new Set([...s.pages, ...s.sentences.map((x) => x.page)])].sort((a, b) => a - b);
+    const all = data.parts.flatMap((p, part) => p.sections.map((s, n) => ({ ...s, part, n })));
+    sections = all.map((s, i) => {
+      // A sentence can sit on a page that its section's own list leaves out. Page numbers may be missing (null).
+      const pages = [...new Set([...s.pages, ...s.sentences.map((x) => x.page)])].filter((p) => p != null).sort((a, b) => a - b);
       const section = { ...s, i, pages, title_bare: s.title_ar_bare || bareTitles[s.id] || s.title_ar };
       s.sentences.forEach((sentence, j) => {
         // Pages after this one that no later sentence starts on must be the tail of this sentence.
@@ -187,7 +192,7 @@
     });
   }
 
-  const pageLabel = (a, b) => (a === b ? `p. ${a}` : `pp. ${a}-${b}`);
+  const pageLabel = (a, b) => (a == null ? "" : a === b ? `p. ${a}` : `pp. ${a}-${b}`);
   const sectionPages = (s) => pageLabel(s.pages[0], s.pages[s.pages.length - 1]);
 
   function lookup(key) {
@@ -234,7 +239,7 @@
   function renderReading(s) {
     const body = [
       title("h1", s),
-      en("p", `${s.title_en}, ${sectionPages(s)}`, "sub"),
+      en("p", [s.title_en, sectionPages(s)].filter(Boolean).join(", "), "sub"),
     ];
     let page = null;
     for (const sentence of s.sentences) {
@@ -324,10 +329,11 @@
 
   const wordCount = (s) => s.sentences.reduce((n, x) => n + x.words.filter((t) => t.word).length, 0);
   function refreshDone() {
-    const finished = sections.filter((s) => done.has(s.id));
-    const share = finished.reduce((n, s) => n + wordCount(s), 0) / sections.reduce((n, s) => n + wordCount(s), 0);
-    const percent = finished.length === sections.length ? 100 : Math.min(99, Math.round(share * 100));
-    const summary = `${finished.length} of ${sections.length} sections done, ${percent}% of the text`;
+    const part = route.section ? route.section.part : 0, list = inPart(part);
+    const finished = list.filter((s) => done.has(s.id));
+    const share = finished.reduce((n, s) => n + wordCount(s), 0) / list.reduce((n, s) => n + wordCount(s), 0);
+    const percent = finished.length === list.length ? 100 : Math.min(99, Math.round(share * 100));
+    const summary = `Part ${part + 1}: ${finished.length} of ${list.length} sections done, ${percent}% of the text`;
     for (const n of document.querySelectorAll(".donecount")) n.textContent = summary;
     for (const a of nav.querySelectorAll("a")) {
       a.querySelector(".tick").textContent = done.has(a.dataset.id) ? "✓ Done" : "";
@@ -393,7 +399,7 @@
   function say(word) {
     player.src = `audio/${audioName(word)}.mp3`;
     player.play().catch((err) => {
-      if (err.name !== "AbortError") notice("Could not play that word."); // AbortError: another word was clicked
+      if (err.name !== "AbortError") console.info("No sound for this word yet."); // AbortError: another word was clicked
     });
   }
 
@@ -451,13 +457,16 @@
       if (!groups.has(f.section)) groups.set(f.section, []);
       groups.get(f.section).push(f);
     }
-    for (const [s, items] of groups) {
+    const both = new Set([...groups.keys()].map((s) => s.part)).size > 1;
+    let part = null;
+    for (const [s, items] of [...groups].sort((a, b) => a[0].part - b[0].part)) {
+      if (both && s.part !== part) body.push(en("h2", PART_NAMES[part = s.part], "parthead"));
       const g = el("section", { className: "group" }, title("h2", s), en("p", s.title_en, "sub"));
       for (const f of items) {
         g.append(el("article", { className: "flagrow" },
           el("div", { className: "flaghead" },
             el("button", { type: "button", className: "flagword", lang: "ar", dir: "rtl", title: "Listen", onclick: () => say(f.token.ar) }, f.token.ar),
-            el("a", { href: `#/s/${encodeURIComponent(s.id)}/${encodeURIComponent(f.key)}`, lang: "en", dir: "ltr", title: "Open in the text" }, pageLabel(f.sentence.page, f.last)),
+            el("a", { href: `#/s/${encodeURIComponent(s.id)}/${encodeURIComponent(f.key)}`, lang: "en", dir: "ltr", title: "Open in the text" }, pageLabel(f.sentence.page, f.last) || "Open in the text"),
             button("Unflag", (e) => unflagRow(f.key, e.currentTarget))),
           tokenLine(f.sentence.words, (t, i) => arText(el("span", { className: i === f.index ? "hit" : "" }), t.ar, t.bare)),
           en("p", f.sentence.en, "en")));
@@ -515,9 +524,9 @@
   /* ---------- bar ---------- */
 
   function buildNav() {
-    nav.replaceChildren(en("p", "", "donecount"), el("ol", {}, ...sections.map((s) => el("li", {},
+    nav.replaceChildren(en("p", "", "donecount"), ...PART_NAMES.map((_, part) => el("ol", { "data-part": part }, ...inPart(part).map((s) => el("li", {},
       el("a", { href: `#/s/${encodeURIComponent(s.id)}`, "data-id": s.id },
-        title("span", s), en("span", s.title_en, "t-en"), el("span", { className: "pg", lang: "en", dir: "ltr" }, en("span", "", "reds"), en("span", "", "tick"), sectionPages(s)))))));
+        title("span", s), en("span", s.title_en, "t-en"), el("span", { className: "pg", lang: "en", dir: "ltr" }, en("span", "", "reds"), en("span", "", "tick"), sectionPages(s))))))));
     refreshDone();
     refreshReds();
   }
@@ -526,6 +535,26 @@
     $("nav-toggle").setAttribute("aria-expanded", String(open));
     if (open) nav.querySelector("[aria-current]")?.scrollIntoView({ block: "center" });
   }
+  // The tabs: each part opens at the section last read in it on this visit, or at its first unfinished one.
+  const lastIn = [];
+  function refreshTabs() {
+    const { section, view } = route;
+    lastIn[section.part] = section;
+    for (const b of $("parts").querySelectorAll("button")) {
+      if (view !== "review" && Number(b.dataset.part) === section.part) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    }
+    for (const ol of nav.querySelectorAll("ol")) ol.hidden = Number(ol.dataset.part) !== section.part;
+    refreshDone();
+  }
+  $("parts").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b || !sections.length) return;
+    const part = Number(b.dataset.part);
+    if (route.view !== "review" && route.section.part === part) { openNav(nav.hidden); return; }
+    const list = inPart(part), to = lastIn[part] || list.find((s) => !done.has(s.id)) || list[0];
+    location.hash = `#/s/${encodeURIComponent(to.id)}`;
+  });
   $("nav-toggle").addEventListener("click", () => openNav(nav.hidden));
   nav.addEventListener("click", (e) => { if (e.target.closest("a")) openNav(false); });
   document.addEventListener("click", (e) => { if (!nav.hidden && !bar.contains(e.target)) openNav(false); });
@@ -641,12 +670,13 @@
       renderReview();
     } else {
       arText($("where-ar"), section.title_ar, section.title_bare);
-      $("where-en").textContent = `${section.i + 1} of ${sections.length}: ${section.title_en}`;
+      $("where-en").textContent = `${section.n + 1} of ${inPart(section.part).length}: ${section.title_en}`;
       $("review-toggle").removeAttribute("aria-current");
       if (route.view === "test") { $("where-page").textContent = ""; test.open(section); }
       else renderReading(section);
     }
     if (route.view === "test") $("test").setAttribute("aria-current", "page"); else $("test").removeAttribute("aria-current");
+    refreshTabs();
     for (const a of nav.querySelectorAll("a")) {
       if (!review && a.dataset.id === section.id) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
@@ -658,7 +688,7 @@
     } else if (resume && route.view === "read" && saved && saved.section === section && saved.sentence !== section.sentences[0]) {
       resumed = [...main.querySelectorAll(".sentence")].find((b) => b.dataset.sid === spot);
       toSpot();
-      if (first) notice(`Back where you left off: ${pageLabel(saved.sentence.page, saved.last)}`);
+      if (first) notice(`Back where you left off: ${pageLabel(saved.sentence.page, saved.last) || section.title_en}`);
     } else if (!first) {
       scrollTo({ top: 0, behavior: "instant" });
       const h = main.querySelector("h1");
@@ -924,6 +954,6 @@
     });
   }).catch((err) => {
     console.error(err);
-    main.replaceChildren(en("p", `Could not load the text. ${DATA_FILE} or data.js must sit beside index.html.`, "msg"));
+    main.replaceChildren(en("p", `Could not load the text. ${DATA_FILES.join(" and ")}, or data.js, must sit beside index.html.`, "msg"));
   });
 })();

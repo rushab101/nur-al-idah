@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nur al-Idah: Kitab al-Tahara</title>
+<title>Nur al-Idah: Taharah, Zakah, Hajj</title>
 <script>
   // Set the theme before first paint so a manual override does not flash.
   try {
@@ -21,6 +21,10 @@
 </head>
 <body>
 <header id="bar">
+  <div class="row" id="parts" role="group" aria-label="Parts of the book" lang="en" dir="ltr">
+    <button type="button" data-part="0"><b>Part 1</b> <span>Taharah</span></button>
+    <button type="button" data-part="1"><b>Part 2</b> <span>Zakah, Fitr, Hajj</span></button>
+  </div>
   <div class="row where">
     <button id="nav-toggle" type="button" aria-expanded="false" aria-controls="nav">
       <span id="where-ar" class="ar"></span>
@@ -62,7 +66,7 @@
   <nav id="nav" aria-label="Sections" hidden></nav>
 </header>
 <main id="main"><p class="msg" lang="en" dir="ltr">Loading...</p></main>
-<footer id="about" lang="en" dir="ltr">Study aid, not a checked edition. The word meanings, and the vowel marks and translations on a few added passages, were written by an AI (Claude) and have not been checked by a teacher. Check them against your printed copy. The word audio is a computer voice and can mispronounce words, so follow your teacher over it. Voice: Piper, trained on the <a href="https://www.clartts.com/">ClArTTS</a> recordings (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</footer>
+<footer id="about" lang="en" dir="ltr">Study aid, not a checked edition. The word meanings, the translations in Part 2, and the vowel marks and translations on a few added passages in Part 1 were written by an AI (Claude) and have not been checked by a teacher. Check them against your printed copy. The word audio is a computer voice and can mispronounce words, so follow your teacher over it. Voice: Piper, trained on the <a href="https://www.clartts.com/">ClArTTS</a> recordings (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</footer>
 <dialog id="sync-box" lang="en" dir="ltr" aria-labelledby="sync-title">
   <h2 id="sync-title">Sync your devices</h2>
   <p>Sign in with the same Google account on each device to share your flagged words, your red harakat mistakes, your page, your finished sections, and the harakat, translation and word click settings. This is optional.</p>

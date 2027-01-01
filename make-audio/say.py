@@ -3,7 +3,7 @@ import itertools,re
 F,D,K,S,SH='\u064e','\u064f','\u0650','\u0652','\u0651'
 V='\u064b-\u0650'
 SPECIAL={'ﷺ':'صَلَّى اللهُ عَلَيْهِ وَسَلَّمَ'}
-PASSIVE={'اسْتُعْمِلَ','افْتُرِضَ'}
+PASSIVE={'اسْتُعْمِلَ','افْتُرِضَ','اعْتُبِرَ','اسْتُفِيدَ'}
 def one(w):
     init=w[0]=='ا'
     dam=w in PASSIVE
@@ -63,7 +63,8 @@ def norm(p):
 # espeak-ng merges a doubled y or w into a long vowel and misreads a few words outright.
 FIX=[('مَشْكُوكٌ','kaˌun','kˌun'),('كَسَمَكٍ','kˌain','kˌin'),('عِلْكًا','kaˌan','kˌan'),('شَاؤُوا','uːˌaː','uː'),
      ('آيَةً','aːˈiːa','aːjˈa'),('آيَةٍ','aːˈiːa','aːjˈa'),('وَالتَّمْيِيزُ','jˈiːiz','jˈiːz'),
-     ('وَالْخِثْيِ','jˌiː','jˌi'),('وَلِلسَّعْيِ','jˌiː','jˌi'),('الْمَشْيِ','jˌiː','jˌi'),('بِالْمَشْيِ','jiː','ji')]
+     ('وَالْخِثْيِ','jˌiː','jˌi'),('وَلِلسَّعْيِ','jˌiː','jˌi'),('الْمَشْيِ','jˌiː','jˌi'),('بِالْمَشْيِ','jiː','ji'),
+     ('مَالِكٍ','kˌain','kˌin'),('مُشْتَرَكٍ','kˌain','kˌin'),('كَانُوا','uːaː','uː'),('الرَّمْيِ','jˌiː','jˌi'),('السَّعْيِ','jˌiː','jˌi')]
 FIXED={w for w,_,_ in FIX}
 def phonemes(word, phonemize):
     p=''.join(phonemize(respell(word))[0])

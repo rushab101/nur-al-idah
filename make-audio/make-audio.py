@@ -1,4 +1,4 @@
-"""Records every distinct word of nur-al-idah-tahara.json into ../audio (only the ones missing).
+"""Records every distinct word of both parts into ../audio (only the ones missing).
 Usage: python make-audio.py <ar_JO-clartts-medium.onnx>     Needs: piper-tts, lameenc"""
 import json,sys,time
 from pathlib import Path
@@ -6,6 +6,10 @@ import numpy as np
 sys.path.insert(0,str(Path(__file__).parent)); sys.stdout.reconfigure(encoding='utf-8')
 from say import phonemes
 ROOT=Path(__file__).resolve().parent.parent; OUT=ROOT/'audio'
+FILES=['nur-al-idah-tahara.json','nur-al-idah-part2.json']
+def all_words():
+    parts=[json.loads((ROOT/f).read_text('utf-8')) for f in FILES]
+    return list(dict.fromkeys(t['ar'] for d in parts for s in d['sections'] for x in s['sentences'] for t in x['words'] if t['word']))
 def name(w):                      # FNV-1a, same as audioName() in app.js
     h=0x811c9dc5
     for b in w.encode('utf-8'): h=((h^b)*0x01000193)&0xffffffff
@@ -14,8 +18,7 @@ def main():
     import lameenc
     from piper_tts import PiperVoice,SynthesisConfig
     v=PiperVoice.load(sys.argv[1]); v.use_tashkeel=False; sr=v.config.sample_rate
-    data=json.loads((ROOT/'nur-al-idah-tahara.json').read_text('utf-8'))
-    words=list(dict.fromkeys(t['ar'] for s in data['sections'] for x in s['sentences'] for t in x['words'] if t['word']))
+    words=all_words()
     names={w:name(w) for w in words}; assert len(set(names.values()))==len(words),'name clash'
     OUT.mkdir(exist_ok=True)
     def rec(w):

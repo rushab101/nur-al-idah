@@ -177,6 +177,23 @@
       const code = options.find((o) => ls[at].code.includes(o) || (o === "u" && ls[at].code.includes("U"))) || options[0];
       got[at].push({ code, x, y });
     }
+    // Letters stacked on each other (the kha and mim of khumus): both marks can land on one letter.
+    // Hand the extra one to the letter touching it, if that one still has nothing of its kind.
+    if (only < 0) ls.forEach((l, i) => {
+      for (const k of kinds(l.code)) {
+        if (got[i].some((m) => kinds(m.code)[0] === k)) continue;
+        for (const j of [i - 1, i + 1]) {
+          if (!ls[j] || ls[j].free) continue;
+          const same = got[j].filter((m) => kinds(m.code)[0] === k);
+          if (same.length <= (k !== "~" && /[AIU]/.test(ls[j].code) ? 2 : 1)) continue;
+          const mark = same.sort((a, b) => (j > i ? b.x - a.x : a.x - b.x))[0]; // right to left: the earlier letter is further right
+          if (Math.max(boxes[i][0] - mark.x, mark.x - boxes[i][1], 0) > 0.25) continue;
+          got[j].splice(got[j].indexOf(mark), 1);
+          got[i].push(mark);
+          break;
+        }
+      }
+    });
     return got.map((marks, i) => {
       if (!marks.length) return "";
       const shadda = marks.find((m) => m.code === "~");
