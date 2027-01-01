@@ -22,24 +22,34 @@ window.NurCloud = (async () => {
     const service = G.getAI(app, { backend: new G.GoogleAIBackend() });
     return (model, system) => G.getGenerativeModel(service, { model, systemInstruction: system, generationConfig: { temperature: 0.2, maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: "LOW" } } }, { timeout: 90000 });
   })();
-  // Tries the models in order. One that is out of free quota, busy or gone hands over to the next.
+  // Tries the models in order. One that is out of free quota, busy, silent or gone hands over to the next,
+  // and a silent one goes to the back of the line for a while.
+  const SILENCE = 12000, REST = 600000, silent = new Map();
   async function generate({ models, system, contents, onText }) {
-    let make;
+    let make, failure;
     try { make = await loadAI(); } catch (err) { ai = null; throw err; }
-    let failure;
-    for (const name of models) {
-      let text = "";
+    const resting = (name) => Date.now() - (silent.get(name) ?? -Infinity) < REST;
+    for (const name of [...models.filter((m) => !resting(m)), ...models.filter(resting)]) {
+      let text = "", timer, tooLong;
+      const stop = new AbortController();
+      const waited = new Promise((_, fail) => { tooLong = () => { fail(Object.assign(new Error("no answer in time"), { code: "silent" })); stop.abort(); }; });
+      const heard = () => { clearTimeout(timer); timer = setTimeout(tooLong, SILENCE); };
+      waited.catch(() => {});
       try {
-        const { stream } = await make(name, system).generateContentStream({ contents });
-        for await (const chunk of stream) { text += chunk.text(); if (text) onText(text); }
-        if (text.trim()) return text;
-        failure = Object.assign(new Error("empty answer"), { code: "empty" });
+        heard();
+        const { stream, response } = await Promise.race([make(name, system).generateContentStream({ contents }, { signal: stop.signal }), waited]);
+        response.catch(() => {});
+        const parts = stream[Symbol.asyncIterator]();
+        for (let step; !(step = await Promise.race([parts.next(), waited])).done;) { heard(); text += step.value.text(); if (text) onText(text); }
+        if (text.trim()) { silent.delete(name); return { text, model: name }; }
+        failure ||= Object.assign(new Error("empty answer"), { code: "empty" });
       } catch (err) {
         const status = err.customErrorData?.status;
+        if (err.code === "silent") silent.set(name, Date.now());
+        else if (![404, 429, 500, 503].includes(status)) throw err;
         if (!failure || status === 429) failure = err; // running out of quota is the useful thing to report
-        if (![404, 429, 500, 503].includes(status)) throw err;
-        console.info("Ask:", name, status);
-      }
+        console.info("Ask:", name, status || err.code);
+      } finally { clearTimeout(timer); }
     }
     throw failure;
   }

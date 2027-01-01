@@ -5,7 +5,8 @@
 // which accepts only signed-in accounts on this website.
 window.NurAsk = (ctx) => {
   const { el, en, main, sentenceById } = ctx;
-  const MODELS = ["gemini-4-hydrogen", "gemini-helium", "gemini-3.8-flash", "gemini-3.5-flash-lite"]; // each has its own free daily limit
+  const BACKUP = "gemini-3.5-flash-lite"; // quick and rarely busy, but less careful
+  const MODELS = ["gemini-4-hydrogen", BACKUP, "gemini-helium", "gemini-3.8-flash"]; // each has its own free daily limit
   const MAX_SENTENCES = 6, MAX_TURNS = 6;
 
   /* ---------- what the model is told ---------- */
@@ -135,12 +136,13 @@ Only if something the question needs is still missing, add a line that says exac
       log.append(el("p", { className: "askme", dir: "auto" }, label || question), answer);
       const said = { role: "user", parts: [{ text: turns.length ? question : `${passage(ids, text)}\n\nThe student asks: ${question}` }] };
       try {
-        const full = await ctx.generate({
+        const { text: full, model } = await ctx.generate({
           models: MODELS, system: await instructions(part), contents: [...turns, said],
           onText: (t) => { if (me === run) show(answer, t); },
         });
         if (me !== run) return;
         show(answer, full);
+        if (model === BACKUP) answer.append(en("p", "The main AI is busy, so a quicker and simpler one answered. Check the sources.", "asknote"));
         turns.push(said, { role: "model", parts: [{ text: full }] });
         if (turns.length > MAX_TURNS * 2) turns.splice(2, 2); // the first turn holds the passage
       } catch (err) {
@@ -158,6 +160,7 @@ Only if something the question needs is still missing, add a line that says exac
     if (!navigator.onLine) return "You are offline. Connect and try again.";
     const status = err.customErrorData?.status;
     if (status === 429) return "The free limit is used up for now. Try again in a minute. If that does not help, it starts again tomorrow.";
+    if (err.code === "silent") return "Google's AI is too busy right now. Try again in a few minutes.";
     if (err.code === "empty") return "No answer came back. Try asking in another way.";
     if (status === 401 || status === 403 || /app-?check/i.test(err.code || err.message || "")) return "Google could not confirm this browser. Refresh the page and try again. An ad blocker or private window can also cause this.";
     return "That did not work. Please try again.";
