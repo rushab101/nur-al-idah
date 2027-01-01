@@ -659,6 +659,10 @@
   const ask = window.NurAsk({
     el, en, main, sentenceById,
     sections: () => sections, parts: () => bookParts,
+    commentary: async () => {
+      if (!window.NUR_COMMENTARY) await new Promise((ok, fail) => document.head.append(el("script", { src: "commentary.js" + VERSION, onload: ok, onerror: fail })));
+      return window.NUR_COMMENTARY;
+    },
     reading: () => route.view === "read",
     allowed: () => Boolean(cloudUser),
     generate: (request) => cloud.generate(request),

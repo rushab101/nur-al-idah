@@ -39,7 +39,7 @@ if (problems.length) {
 fs.writeFileSync(path.join(__dirname, "data.js"), "window.NUR_DATA = " + JSON.stringify({ parts }) + ";\n");
 console.log("data.js written with both parts.");
 
-const ASSETS = ["style.css", "titles-bare.js", "harakat.js", "test.js", "ask.js", "app.js", "sync.js", "data.js"];
+const ASSETS = ["style.css", "titles-bare.js", "harakat.js", "test.js", "ask.js", "app.js", "sync.js", "data.js", "commentary.js"];
 const hash = require("crypto").createHash("sha1");
 for (const f of ASSETS) hash.update(fs.readFileSync(path.join(__dirname, f), "utf8").replace(/\r\n/g, "\n"));
 const version = hash.digest("hex").slice(0, 8), page = path.join(__dirname, "index.html");
