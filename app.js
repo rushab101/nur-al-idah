@@ -1,5 +1,6 @@
 "use strict";
 (() => {
+  const VERSION = new URL(document.currentScript.src).search; // "?v=..." from index.html, so no old copy of a file is mixed in
   const DATA_FILES = ["nur-al-idah-tahara.json", "nur-al-idah-part2.json"]; // Part 1, Part 2
   const SETTINGS_KEY = "nur-tahara.settings";
   const FLAGS_KEY = "nur-tahara.flags";
@@ -168,7 +169,7 @@
       })) };
     } catch {
       await new Promise((ok, fail) => {
-        document.head.append(el("script", { src: "data.js", onload: ok, onerror: fail }));
+        document.head.append(el("script", { src: "data.js" + VERSION, onload: ok, onerror: fail }));
       });
       if (!window.NUR_DATA) throw new Error("data.js is empty");
       return window.NUR_DATA;
@@ -875,7 +876,7 @@
     if (cloud) return;
     cloudState("Connecting");
     try {
-      if (!window.NurCloud) await new Promise((ok, fail) => document.head.append(el("script", { src: "sync.js", onload: ok, onerror: fail })));
+      if (!window.NurCloud) await new Promise((ok, fail) => document.head.append(el("script", { src: "sync.js" + VERSION, onload: ok, onerror: fail })));
       cloud = await window.NurCloud;
     } catch (err) {
       console.warn("Sync:", err);

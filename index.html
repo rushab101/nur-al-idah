@@ -11,13 +11,13 @@
     if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=ee4c6e32">
 <!-- The only external request unless the reader turns on Sync (sync.js). Loaded without blocking, so the page still opens offline. -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&display=swap" media="print" onload="this.media='all'">
-<script src="titles-bare.js" defer></script>
-<script src="harakat.js" defer></script>
-<script src="test.js" defer></script>
-<script src="app.js" defer></script>
+<script src="titles-bare.js?v=ee4c6e32" defer></script>
+<script src="harakat.js?v=ee4c6e32" defer></script>
+<script src="test.js?v=ee4c6e32" defer></script>
+<script src="app.js?v=ee4c6e32" defer></script>
 </head>
 <body>
 <header id="bar">
@@ -66,7 +66,6 @@
   <nav id="nav" aria-label="Sections" hidden></nav>
 </header>
 <main id="main"><p class="msg" lang="en" dir="ltr">Loading...</p></main>
-<footer id="about" lang="en" dir="ltr">Study aid, not a checked edition. The word meanings, the translations in Part 2, and the vowel marks and translations on a few added passages in Part 1 were written by an AI (Claude) and have not been checked by a teacher. Check them against your printed copy. The word audio is a computer voice and can mispronounce words, so follow your teacher over it. Voice: Piper, trained on the <a href="https://www.clartts.com/">ClArTTS</a> recordings (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</footer>
 <dialog id="sync-box" lang="en" dir="ltr" aria-labelledby="sync-title">
   <h2 id="sync-title">Sync your devices</h2>
   <p>Sign in with the same Google account on each device to share your flagged words, your red harakat mistakes, your page, your finished sections, and the harakat, translation and word click settings. This is optional.</p>

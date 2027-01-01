@@ -192,5 +192,3 @@ h1.ar { font-size: calc(var(--ar-size) * 1.15); line-height: 2.1; }
   h1, h2, .pagemark { break-after: avoid; }
 }
 
-#about { max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: var(--muted); font-size: .85rem; }
-@media print { #about { display: none; } }

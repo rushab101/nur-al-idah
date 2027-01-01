@@ -1,4 +1,5 @@
-// Run after editing a JSON file:  node make-data.js
+// Run after editing any file of the site:  node make-data.js
+// It also stamps index.html with a version, so browsers never mix new files with old saved ones.
 // Copies the JSON of both parts into data.js, which the site needs when opened from file://.
 // The JSON itself is only read, never changed.
 const fs = require("fs"), path = require("path");
@@ -37,3 +38,10 @@ if (problems.length) {
 }
 fs.writeFileSync(path.join(__dirname, "data.js"), "window.NUR_DATA = " + JSON.stringify({ parts }) + ";\n");
 console.log("data.js written with both parts.");
+
+const ASSETS = ["style.css", "titles-bare.js", "harakat.js", "test.js", "app.js", "sync.js", "data.js"];
+const hash = require("crypto").createHash("sha1");
+for (const f of ASSETS) hash.update(fs.readFileSync(path.join(__dirname, f), "utf8").replace(/\r\n/g, "\n"));
+const version = hash.digest("hex").slice(0, 8), page = path.join(__dirname, "index.html");
+fs.writeFileSync(page, fs.readFileSync(page, "utf8").replace(/((?:src|href)="(?:style\.css|[\w-]+\.js))(?:\?v=\w+)?"/g, `$1?v=${version}"`));
+console.log("index.html stamped with version " + version);

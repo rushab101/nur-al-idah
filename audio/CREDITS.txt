@@ -1,0 +1,3 @@
+The word recordings were made with Piper, using a voice trained on the ClArTTS recordings.
+ClArTTS: https://www.clartts.com/
+Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
